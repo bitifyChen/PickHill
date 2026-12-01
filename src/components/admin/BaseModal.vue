@@ -1,0 +1,52 @@
+<script setup>
+import { onBeforeUnmount, watch } from 'vue'
+import { PhX as X } from '@phosphor-icons/vue'
+
+const props = defineProps({ open: Boolean, title: { type: String, default: '' } })
+const emit = defineEmits(['close'])
+
+function onKeydown(event) {
+  if (event.key === 'Escape' && props.open) emit('close')
+}
+
+watch(() => props.open, (open) => {
+  document.body.style.overflow = open ? 'hidden' : ''
+}, { immediate: true })
+
+window.addEventListener('keydown', onKeydown)
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  document.body.style.overflow = ''
+})
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="modal">
+      <div v-if="open" class="modal-backdrop" role="presentation" @mousedown.self="$emit('close')">
+        <section class="modal-panel" role="dialog" aria-modal="true" :aria-label="title">
+          <header><h2>{{ title }}</h2><button type="button" aria-label="關閉" @click="$emit('close')"><X :size="20" /></button></header>
+          <div class="modal-body"><slot /></div>
+          <footer v-if="$slots.footer"><slot name="footer" /></footer>
+        </section>
+      </div>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+.modal-backdrop { color-scheme: light; --surface: #f8fafc; --surface-raised: #fff; --surface-soft: #f1f5f9; --surface-strong: #e2e8f0; --text: #1e293b; --text-soft: #64748b; --line: #e2e8f0; --accent: #2563eb; --accent-strong: #1d4ed8; --accent-soft: #eff6ff; --danger: #dc2626; position: fixed; inset: 0; z-index: var(--layer-modal); display: grid; place-items: center; padding: 20px; background: rgb(15 23 42 / .62); backdrop-filter: blur(3px); }
+.modal-panel { width: min(100%, 560px); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-raised); color: var(--text); box-shadow: 0 28px 70px rgb(15 23 42 / .22); }
+.modal-panel > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 18px 20px; background: var(--surface-raised); }
+.modal-panel h2 { margin: 0; font-size: 1.1rem; }
+.modal-panel header button { display: grid; width: 38px; height: 38px; place-items: center; border: 0; border-radius: 50%; background: var(--surface-soft); color: var(--text); }
+.modal-body { padding: 20px; }
+.modal-panel > footer { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--line); padding: 16px 20px; }
+.modal-panel :deep(.button-primary), .modal-panel :deep(.button-secondary), .modal-panel :deep(.button-ghost) { border-radius: 10px; }
+.modal-panel :deep(.button-primary) { background: #0f172a; box-shadow: 0 8px 18px rgb(15 23 42 / .15); }
+.modal-enter-active, .modal-leave-active { transition: opacity .18s ease; }
+.modal-enter-active .modal-panel, .modal-leave-active .modal-panel { transition: transform .22s cubic-bezier(.16,1,.3,1); }
+.modal-enter-from, .modal-leave-to { opacity: 0; }
+.modal-enter-from .modal-panel, .modal-leave-to .modal-panel { transform: translateY(14px) scale(.98); }
+</style>
+

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#173f31" />
+    <meta name="description" content="山林裡的私人皮克球場，提供固定時段、餐飲加購與器材租借。透過 LINE 洽詢預約。" />
+    <meta property="og:title" content="森丘 PickHill" />
+    <meta property="og:description" content="把一場球，留成一段好時光。" />
+    <meta property="og:image" content="%BASE_URL%images/hero.webp" />
+    <link rel="preload" as="image" href="%BASE_URL%images/hero.webp" type="image/webp" fetchpriority="high" />
+    <script>
+      (function (location) {
+        if (location.search[1] === '/') {
+          var decoded = location.search
+            .slice(1)
+            .split('&')
+            .map(function (part) { return part.replace(/~and~/g, '&') })
+            .join('?')
+          window.history.replaceState(null, '', location.pathname.slice(0, -1) + decoded + location.hash)
+        }
+      })(window.location)
+    </script>
+    <title>森丘 PickHill</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

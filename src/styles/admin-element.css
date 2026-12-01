@@ -1,0 +1,192 @@
+.admin-shell,
+.drawer-backdrop,
+.modal-backdrop,
+.login-page {
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: #eff6ff;
+  --el-color-primary-dark-2: #1d4ed8;
+  --el-border-color: #dbe3ed;
+  --el-border-color-light: #e2e8f0;
+  --el-border-radius-base: 10px;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: #f8fafc;
+  --el-text-color-primary: #1e293b;
+  --el-text-color-regular: #475569;
+  --el-text-color-secondary: #64748b;
+  --el-component-size: 44px;
+  --el-font-size-base: 14px;
+}
+
+.admin-shell .el-select,
+.admin-shell .el-date-editor,
+.admin-shell .el-input-number,
+.drawer-backdrop .el-select,
+.drawer-backdrop .el-date-editor,
+.drawer-backdrop .el-input-number,
+.modal-backdrop .el-select,
+.modal-backdrop .el-date-editor,
+.modal-backdrop .el-input-number {
+  width: 100%;
+}
+
+.admin-shell .el-input-number,
+.drawer-backdrop .el-input-number,
+.modal-backdrop .el-input-number {
+  height: var(--el-component-size);
+}
+
+.admin-shell .el-select__wrapper,
+.drawer-backdrop .el-select__wrapper,
+.modal-backdrop .el-select__wrapper {
+  box-sizing: border-box;
+  height: var(--el-component-size);
+  min-height: var(--el-component-size);
+}
+
+.admin-shell .el-date-editor.el-input,
+.admin-shell .el-date-editor.el-input__wrapper,
+.drawer-backdrop .el-date-editor.el-input,
+.drawer-backdrop .el-date-editor.el-input__wrapper,
+.modal-backdrop .el-date-editor.el-input,
+.modal-backdrop .el-date-editor.el-input__wrapper {
+  box-sizing: border-box;
+  height: var(--el-component-size);
+}
+
+.admin-shell .el-date-editor .el-input__wrapper,
+.drawer-backdrop .el-date-editor .el-input__wrapper,
+.modal-backdrop .el-date-editor .el-input__wrapper {
+  box-sizing: border-box;
+  height: var(--el-component-size);
+  min-height: var(--el-component-size);
+}
+
+.admin-shell .el-input-number .el-input__wrapper,
+.drawer-backdrop .el-input-number .el-input__wrapper,
+.modal-backdrop .el-input-number .el-input__wrapper {
+  padding-inline: 44px;
+}
+
+.admin-shell .el-input-number.is-without-controls .el-input__wrapper,
+.drawer-backdrop .el-input-number.is-without-controls .el-input__wrapper,
+.modal-backdrop .el-input-number.is-without-controls .el-input__wrapper {
+  padding-inline: 12px;
+}
+
+.admin-shell .el-input-number__decrease,
+.admin-shell .el-input-number__increase,
+.drawer-backdrop .el-input-number__decrease,
+.drawer-backdrop .el-input-number__increase,
+.modal-backdrop .el-input-number__decrease,
+.modal-backdrop .el-input-number__increase {
+  top: 1px;
+  bottom: 1px;
+  width: 40px;
+  height: auto;
+  border: 0;
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.admin-shell .el-input-number__decrease,
+.drawer-backdrop .el-input-number__decrease,
+.modal-backdrop .el-input-number__decrease {
+  left: 1px;
+  border-right: 1px solid #e2e8f0;
+  border-radius: 9px 0 0 9px;
+}
+
+.admin-shell .el-input-number__increase,
+.drawer-backdrop .el-input-number__increase,
+.modal-backdrop .el-input-number__increase {
+  right: 1px;
+  border-left: 1px solid #e2e8f0;
+  border-radius: 0 9px 9px 0;
+}
+
+.admin-shell .el-input-number__decrease:hover,
+.admin-shell .el-input-number__increase:hover,
+.drawer-backdrop .el-input-number__decrease:hover,
+.drawer-backdrop .el-input-number__increase:hover,
+.modal-backdrop .el-input-number__decrease:hover,
+.modal-backdrop .el-input-number__increase:hover {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.admin-shell .el-input-number .el-input__inner,
+.drawer-backdrop .el-input-number .el-input__inner,
+.modal-backdrop .el-input-number .el-input__inner {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: center;
+}
+
+.admin-shell .el-input__wrapper,
+.admin-shell .el-select__wrapper,
+.admin-shell .el-textarea__inner,
+.drawer-backdrop .el-input__wrapper,
+.drawer-backdrop .el-select__wrapper,
+.drawer-backdrop .el-textarea__inner,
+.modal-backdrop .el-input__wrapper,
+.modal-backdrop .el-select__wrapper,
+.modal-backdrop .el-textarea__inner,
+.login-page .el-input__wrapper {
+  border: 1px solid #dbe3ed;
+  box-shadow: none;
+}
+
+.admin-shell .el-input__wrapper:hover,
+.admin-shell .el-select__wrapper:hover,
+.drawer-backdrop .el-input__wrapper:hover,
+.drawer-backdrop .el-select__wrapper:hover,
+.modal-backdrop .el-input__wrapper:hover,
+.modal-backdrop .el-select__wrapper:hover {
+  border-color: #93c5fd;
+}
+
+.admin-shell .el-input__wrapper.is-focus,
+.admin-shell .el-select__wrapper.is-focused,
+.drawer-backdrop .el-input__wrapper.is-focus,
+.drawer-backdrop .el-select__wrapper.is-focused,
+.modal-backdrop .el-input__wrapper.is-focus,
+.modal-backdrop .el-select__wrapper.is-focused,
+.login-page .el-input__wrapper.is-focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 4px rgb(59 130 246 / .1);
+}
+
+.booking-status-select .el-select-dropdown__item {
+  display: flex;
+  align-items: center;
+}
+
+.status-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--booking-status-color);
+  font-weight: 700;
+}
+
+.status-option::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--booking-status-accent);
+  content: '';
+}
+
+.status-select .el-select__wrapper {
+  border-color: var(--booking-status-border);
+  background: var(--booking-status-bg);
+}
+
+.status-select .el-select__selected-item {
+  color: var(--booking-status-color);
+  font-weight: 750;
+}

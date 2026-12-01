@@ -1,0 +1,188 @@
+import { readFileSync } from 'node:fs'
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
+import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
+
+const projectId = 'pickleball-rules-test'
+const slotId = 'forest-court--2026-11-12--morning'
+let testEnv
+
+function booking(status = 'unconfirmed', createdBy = 'staff-1', updatedBy = createdBy) {
+  const now = Timestamp.now()
+  return {
+    venueId: 'forest-court', venueName: '森丘主場', date: '2026-11-12', slotId: 'morning', status,
+    customer: { name: '王小明', phone: '0912345678', email: '', lineName: '' }, attendeeCount: 4,
+    addOns: [], equipment: [], venueStandardPrice: 5000, venueCalculatedPrice: 3750, discountRate: 0.75,
+    isHoliday: false, holidayName: '', calendarSource: 'officialCalendar', pricingRuleVersion: '2026.1',
+    calculatedSubtotal: 3750, manualTotal: null, finalTotal: 3750, overrideReason: '', pricingIncomplete: false,
+    notes: '', statusHistory: [], paidAt: null, completedAt: null, voidedAt: null,
+    createdBy, updatedBy, createdAt: now, updatedAt: now,
+  }
+}
+
+const memberEmail = (uid) => `${uid}@example.com`
+const googleContext = (uid, overrides = {}) => testEnv.authenticatedContext(uid, {
+  email: memberEmail(uid), email_verified: true, firebase: { sign_in_provider: 'google.com', identities: {} }, ...overrides,
+}).firestore()
+const memberData = (uid, role, extra = {}) => ({
+  role, active: true, owner: false, createdBy: uid, updatedBy: uid,
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+})
+
+async function seedProfiles() {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore()
+    await setDoc(doc(db, 'adminMembers', memberEmail('admin-1')), { role: 'admin', active: true, owner: true })
+    await setDoc(doc(db, 'adminMembers', memberEmail('staff-1')), { role: 'staff', active: true, owner: false })
+    await setDoc(doc(db, 'adminMembers', memberEmail('disabled-1')), { role: 'staff', active: false, owner: false })
+  })
+}
+
+beforeAll(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8085 },
+  })
+})
+
+beforeEach(async () => {
+  await testEnv.clearFirestore()
+  await seedProfiles()
+})
+
+afterAll(async () => testEnv.cleanup())
+
+describe('身份與角色', () => {
+  it('未登入與停用帳號不能讀取營運資料', async () => {
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'venues/forest-court')))
+    await assertFails(getDoc(doc(googleContext('disabled-1'), 'venues/forest-court')))
+    await assertFails(getDocs(collection(googleContext('new-user'), 'bookings')))
+    await assertFails(getDocs(collection(googleContext('new-user'), 'occupancies')))
+    await assertFails(getDocs(collection(googleContext('admin-1', { email_verified: false }), 'bookings')))
+    const password = googleContext('admin-1', { firebase: { sign_in_provider: 'password', identities: {} } })
+    await assertFails(getDocs(collection(password, 'bookings')))
+    await assertFails(getDocs(collection(testEnv.unauthenticatedContext().firestore(), 'publicAvailability')))
+  })
+
+  it('使用者不能修改自己的角色', async () => {
+    await assertFails(updateDoc(doc(googleContext('staff-1'), 'adminMembers', memberEmail('staff-1')), { role: 'admin' }))
+    await assertFails(setDoc(doc(googleContext('new-user'), 'adminMembers', memberEmail('new-user')), memberData('new-user', 'admin')))
+    await assertFails(updateDoc(doc(googleContext('admin-1'), 'adminMembers', memberEmail('admin-1')), { active: false, updatedAt: serverTimestamp(), updatedBy: 'admin-1' }))
+  })
+
+  it('擁有者可新增多位管理員及撤銷權限，其他成員無法讀取或管理名單', async () => {
+    const owner = googleContext('admin-1', { email: 'ADMIN-1@EXAMPLE.COM' })
+    const first = googleContext('new-user')
+    const staff = googleContext('staff-1')
+    const firstRef = doc(owner, 'adminMembers', memberEmail('new-user'))
+    const secondRef = doc(owner, 'adminMembers', memberEmail('second-user'))
+    await assertSucceeds(getDoc(doc(first, 'adminMembers', memberEmail('new-user'))))
+    await assertFails(getDoc(doc(first, 'adminMembers', memberEmail('admin-1'))))
+    await assertFails(getDocs(collection(staff, 'adminMembers')))
+    await assertFails(setDoc(secondRef, memberData('admin-1', 'admin', { owner: true })))
+    await assertSucceeds(setDoc(firstRef, memberData('admin-1', 'admin')))
+    await assertSucceeds(setDoc(secondRef, memberData('admin-1', 'admin')))
+    await assertSucceeds(getDocs(collection(first, 'bookings')))
+    await assertFails(getDocs(collection(first, 'adminMembers')))
+    await assertFails(setDoc(doc(first, 'adminMembers', memberEmail('third-user')), memberData('new-user', 'admin')))
+    await assertFails(deleteDoc(firstRef))
+    await assertSucceeds(updateDoc(firstRef, { active: false, updatedBy: 'admin-1', updatedAt: serverTimestamp() }))
+    await assertFails(getDocs(collection(first, 'bookings')))
+    await assertSucceeds(getDocs(collection(googleContext('second-user'), 'bookings')))
+  })
+
+  it('staff 不能管理場地，admin 可以', async () => {
+    const now = Timestamp.now()
+    const payload = {
+      name: '新場地', standardPrice: 5000, active: true, sortOrder: 2, notes: '',
+      createdAt: now, updatedAt: now, createdBy: 'admin-1', updatedBy: 'admin-1',
+    }
+    await assertFails(setDoc(doc(googleContext('staff-1'), 'venues/new'), payload))
+    await assertSucceeds(setDoc(doc(googleContext('admin-1'), 'venues/new'), payload))
+  })
+})
+
+describe('訂單與 occupancy', () => {
+  it('staff 不可跳過正常狀態流程，admin 可例外修正', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'bookings/order-1'), booking('confirmed'))
+      await setDoc(doc(context.firestore(), 'occupancies/forest-court--2026-11-12--morning'), {
+        kind: 'booking', bookingId: 'order-1', venueId: 'forest-court', date: '2026-11-12',
+        slotId: 'morning', status: 'confirmed', createdBy: 'staff-1', createdAt: Timestamp.now(),
+      })
+    })
+    function changeStatus(uid) {
+      const db = googleContext(uid)
+      const batch = writeBatch(db)
+      batch.update(doc(db, 'bookings/order-1'), { status: 'unpaid', updatedBy: uid, updatedAt: Timestamp.now() })
+      batch.update(doc(db, 'occupancies', slotId), { status: 'unpaid' })
+      return batch.commit()
+    }
+    await assertFails(changeStatus('staff-1'))
+    await assertSucceeds(changeStatus('admin-1'))
+  })
+
+  it('建立非作廢訂單時必須在同一批寫入對應 occupancy', async () => {
+    const db = googleContext('staff-1')
+    const order = booking('unconfirmed')
+    await assertFails(setDoc(doc(db, 'bookings/order-2'), order))
+
+    const batch = writeBatch(db)
+    batch.set(doc(db, 'bookings/order-2'), order)
+    batch.set(doc(db, 'occupancies/forest-court--2026-11-12--morning'), {
+      kind: 'booking', bookingId: 'order-2', venueId: 'forest-court', date: '2026-11-12',
+      slotId: 'morning', status: 'unconfirmed', createdBy: 'staff-1', createdAt: Timestamp.now(),
+    })
+    await assertSucceeds(batch.commit())
+    const owner = googleContext('admin-1')
+    await assertFails(updateDoc(doc(owner, 'bookings/order-2'), { venueCalculatedPrice: 3000, updatedBy: 'admin-1', updatedAt: Timestamp.now() }))
+    await assertFails(updateDoc(doc(owner, 'occupancies', slotId), { status: 'confirmed' }))
+  })
+
+  it('可編輯已作廢訂單並保留其他訂單占用，可登錄付款及保留原優惠', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'bookings/voided'), booking('void'))
+      await setDoc(doc(db, 'bookings/current'), {
+        ...booking('confirmed'), manualTotal: 3000, finalTotal: 3000, overrideReason: '活動優惠',
+      })
+      await setDoc(doc(db, 'occupancies', slotId), {
+        kind: 'booking', bookingId: 'current', venueId: 'forest-court', date: '2026-11-12',
+        slotId: 'morning', status: 'confirmed', createdBy: 'staff-1', createdAt: Timestamp.now(),
+      })
+    })
+    const db = googleContext('staff-1')
+    const edited = { updatedBy: 'staff-1', updatedAt: Timestamp.now() }
+    await assertSucceeds(updateDoc(doc(db, 'bookings/voided'), { ...edited, notes: '補記作廢原因' }))
+
+    const currentRef = doc(db, 'bookings/current')
+    await assertFails(updateDoc(currentRef, { ...edited, paidAt: edited.updatedAt }))
+    await assertFails(updateDoc(currentRef, { ...edited, manualTotal: 2000, finalTotal: 2000 }))
+    const payment = {
+      amount: 3000, date: '2026-11-12', bank: '示意銀行', lastFive: '01234',
+      confirmedBy: 'staff-1', confirmedAt: edited.updatedAt,
+    }
+    await assertSucceeds(updateDoc(currentRef, { ...edited, payment, paidAt: payment.confirmedAt }))
+    const batch = writeBatch(db)
+    batch.update(currentRef, { ...edited, status: 'completed' })
+    batch.update(doc(db, 'occupancies', slotId), { status: 'completed' })
+    await assertSucceeds(batch.commit())
+    await assertFails(updateDoc(currentRef, { ...edited, payment: null, paidAt: null }))
+  })
+
+  it('同一 occupancy 的兩筆交易只能有一筆取得場次', async () => {
+    const db = googleContext('admin-1')
+    const lockRef = doc(db, 'occupancies/forest-court--2026-11-12--morning')
+    const acquire = (bookingId) => runTransaction(db, async (transaction) => {
+      if ((await transaction.get(lockRef)).exists()) throw new Error('conflict')
+      transaction.set(lockRef, {
+        kind: 'closure', venueId: 'forest-court', date: '2026-11-12', slotId: 'morning',
+        reason: bookingId, createdBy: 'admin-1', createdAt: Timestamp.now(),
+      })
+    })
+    const results = await Promise.allSettled([acquire('order-a'), acquire('order-b')])
+    const succeeded = results.filter((result) => result.status === 'fulfilled')
+    const failed = results.filter((result) => result.status === 'rejected')
+    if (succeeded.length !== 1 || failed.length !== 1) throw new Error('場次鎖未阻擋並發寫入')
+  })
+})

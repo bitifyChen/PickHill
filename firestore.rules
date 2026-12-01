@@ -1,0 +1,311 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogleAccount() {
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function accountEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function membership() {
+      return get(/databases/$(database)/documents/adminMembers/$(accountEmail())).data;
+    }
+
+    function hasRole(roles) {
+      return verifiedGoogleAccount() && membership().active == true && membership().role in roles;
+    }
+
+    function isOwner() {
+      return hasRole(['admin']) && membership().owner == true;
+    }
+
+    function isAdmin() {
+      return hasRole(['admin']);
+    }
+
+    function isStaff() {
+      return hasRole(['admin', 'staff']);
+    }
+
+    function validNewMember(email, data) {
+      return email.size() <= 254 && email == email.lower() && email.matches('^[^@/\\s]+@[^@/\\s]+[.][^@/\\s]+$') &&
+        data.keys().hasOnly(['role', 'active', 'owner', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt']) &&
+        data.role in ['admin', 'staff'] && data.active == true && data.owner == false &&
+        data.createdBy == request.auth.uid && data.createdAt == request.time &&
+        data.updatedBy == request.auth.uid && data.updatedAt == request.time;
+    }
+
+    function validAudit(data) {
+      return data.createdBy is string &&
+        data.updatedBy is string &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function validStaffStatusTransition(previous, next) {
+      return previous == next ||
+        (previous == 'unconfirmed' && next in ['unpaid', 'void']) ||
+        (previous == 'unpaid' && next in ['confirmed', 'void']) ||
+        (previous == 'confirmed' && next in ['completed', 'void']);
+    }
+
+    function validPayment(data) {
+      return data is map &&
+        data.keys().hasOnly(['amount', 'date', 'bank', 'lastFive', 'confirmedBy', 'confirmedAt']) &&
+        data.amount is int && data.amount > 0 &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.bank is string &&
+        data.lastFive is string &&
+        ((data.bank == '' && data.lastFive == '') || (data.bank != '' && data.lastFive.matches('^[0-9]{5}$'))) &&
+        data.confirmedBy == request.auth.uid && data.confirmedAt is timestamp;
+    }
+
+    function validPaymentUpdate(previous, next) {
+      let existing = previous.get('payment', null);
+      let payment = next.get('payment', null);
+      return payment == existing
+        ? next.get('paidAt', null) == previous.get('paidAt', null)
+        : existing == null && next.status != 'void' && !next.pricingIncomplete &&
+          validPayment(payment) && next.paidAt == payment.confirmedAt;
+    }
+
+    function validBooking(data) {
+      return data.keys().hasAll([
+          'venueId', 'venueName', 'date', 'slotId', 'status', 'customer',
+          'attendeeCount', 'addOns', 'equipment', 'venueStandardPrice',
+          'venueCalculatedPrice', 'discountRate', 'isHoliday', 'holidayName',
+          'calendarSource', 'pricingRuleVersion', 'calculatedSubtotal',
+          'finalTotal', 'notes', 'statusHistory', 'createdBy', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'venueId', 'venueName', 'date', 'slotId', 'status', 'customer',
+          'attendeeCount', 'addOns', 'equipment', 'venueStandardPrice',
+          'venueCalculatedPrice', 'discountRate', 'isHoliday', 'holidayName',
+          'calendarSource', 'pricingRuleVersion', 'calculatedSubtotal',
+          'manualTotal', 'finalTotal', 'overrideReason', 'pricingIncomplete',
+          'notes', 'statusHistory', 'paidAt', 'completedAt', 'voidedAt',
+          'payment', 'paymentDeadline',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.venueId is string &&
+        data.venueName is string &&
+        data.date is string &&
+        data.slotId in ['morning', 'afternoon', 'evening'] &&
+        data.status in ['unconfirmed', 'unpaid', 'confirmed', 'completed', 'void'] &&
+        data.customer is map &&
+        data.customer.keys().hasOnly(['name', 'phone', 'email', 'lineName']) &&
+        data.customer.name is string &&
+        data.customer.phone is string &&
+        data.customer.email is string &&
+        data.customer.lineName is string &&
+        data.attendeeCount is int && data.attendeeCount > 0 && data.attendeeCount <= 100 &&
+        data.venueStandardPrice is int && data.venueStandardPrice >= 0 &&
+        data.venueCalculatedPrice is int && data.venueCalculatedPrice >= 0 &&
+        data.discountRate is number && data.discountRate >= 0 && data.discountRate <= 1 &&
+        data.isHoliday is bool &&
+        data.holidayName is string &&
+        data.calendarSource in ['adminOverride', 'officialCalendar', 'weekendFallback'] &&
+        data.pricingRuleVersion is string &&
+        data.calculatedSubtotal is int && data.calculatedSubtotal >= 0 &&
+        data.finalTotal is int && data.finalTotal >= 0 &&
+        (
+          (data.manualTotal == null && data.finalTotal == data.calculatedSubtotal && data.overrideReason == '') ||
+          (data.manualTotal is int && data.manualTotal >= 0 && data.finalTotal == data.manualTotal && data.overrideReason is string && data.overrideReason.size() > 0)
+        ) &&
+        data.pricingIncomplete is bool &&
+        data.notes is string &&
+        data.addOns is list && data.equipment is list && data.statusHistory is list &&
+        (data.paidAt == null || data.paidAt is timestamp || data.paidAt is string) &&
+        (data.completedAt == null || data.completedAt is timestamp || data.completedAt is string) &&
+        (data.voidedAt == null || data.voidedAt is timestamp || data.voidedAt is string) &&
+        data.get('paymentDeadline', '') is string &&
+        (data.get('paymentDeadline', '') == '' || data.paymentDeadline.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+        validAudit(data);
+    }
+
+    function validBookingOccupancy(data) {
+      return data.keys().hasOnly([
+          'kind', 'bookingId', 'venueId', 'date', 'slotId', 'status',
+          'createdAt', 'createdBy'
+        ]) &&
+        data.kind == 'booking' &&
+        data.bookingId is string &&
+        data.venueId is string &&
+        data.date is string &&
+        data.slotId in ['morning', 'afternoon', 'evening'] &&
+        data.status in ['unconfirmed', 'unpaid', 'confirmed', 'completed'] &&
+        data.createdAt is timestamp &&
+        data.createdBy is string;
+    }
+
+    function validClosure(data) {
+      return data.keys().hasOnly([
+          'kind', 'venueId', 'date', 'slotId', 'reason', 'createdAt', 'createdBy'
+        ]) &&
+        data.kind == 'closure' &&
+        data.venueId is string &&
+        data.date is string &&
+        data.slotId in ['morning', 'afternoon', 'evening'] &&
+        data.reason is string &&
+        data.createdAt is timestamp &&
+        data.createdBy is string;
+    }
+
+    function validPlaceholder(data) {
+      return data.keys().hasOnly([
+          'kind', 'venueId', 'date', 'slotId', 'reason', 'createdAt', 'createdBy'
+        ]) &&
+        data.kind == 'placeholder' &&
+        data.venueId is string &&
+        data.date is string &&
+        data.slotId in ['morning', 'afternoon', 'evening'] &&
+        data.reason is string &&
+        data.createdAt is timestamp &&
+        data.createdBy is string;
+    }
+
+    function occupancyId(data) {
+      return data.venueId + '--' + data.date + '--' + data.slotId;
+    }
+
+    function preservesVenueSnapshot(previous, next) {
+      return occupancyId(previous) != occupancyId(next) || !next.diff(previous).affectedKeys().hasAny([
+        'venueName', 'venueStandardPrice', 'venueCalculatedPrice', 'discountRate',
+        'isHoliday', 'holidayName', 'calendarSource', 'pricingRuleVersion'
+      ]);
+    }
+
+    function bookingHoldsSlotAfter(data, bookingId) {
+      let path = /databases/$(database)/documents/occupancies/$(occupancyId(data));
+      return existsAfter(path) && getAfter(path).data.kind == 'booking' && getAfter(path).data.bookingId == bookingId;
+    }
+
+    function validBookingOccupancyAfter(data, bookingId) {
+      return data.status == 'void' ? !bookingHoldsSlotAfter(data, bookingId) :
+        bookingHoldsSlotAfter(data, bookingId) &&
+        getAfter(/databases/$(database)/documents/occupancies/$(occupancyId(data))).data.status == data.status;
+    }
+
+    function matchesActiveBooking(data) {
+      let booking = getAfter(/databases/$(database)/documents/bookings/$(data.bookingId)).data;
+      return booking.status == data.status && occupancyId(booking) == occupancyId(data);
+    }
+
+    match /adminMembers/{email} {
+      allow get: if (verifiedGoogleAccount() && accountEmail() == email) || isOwner();
+      allow list: if isOwner();
+      allow create: if isOwner() && accountEmail() != email && validNewMember(email, request.resource.data);
+      allow update: if isOwner() && accountEmail() != email && resource.data.owner == false &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.active is bool && request.resource.data.updatedBy == request.auth.uid &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /venues/{venueId} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['name', 'standardPrice', 'active', 'sortOrder', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        request.resource.data.name is string &&
+        request.resource.data.standardPrice is int && request.resource.data.standardPrice >= 0 &&
+        request.resource.data.active is bool &&
+        request.resource.data.sortOrder is int &&
+        request.resource.data.notes is string &&
+        validAudit(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /addOns/{itemId} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['name', 'pricingMode', 'billingUnit', 'unitPrice', 'active', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        request.resource.data.name is string &&
+        request.resource.data.pricingMode in ['fixed', 'quote'] &&
+        request.resource.data.billingUnit in ['perBooking', 'perPerson'] &&
+        request.resource.data.unitPrice is int && request.resource.data.unitPrice >= 0 &&
+        request.resource.data.active is bool &&
+        request.resource.data.sortOrder is int &&
+        validAudit(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /equipment/{itemId} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['name', 'pricingMode', 'unitPrice', 'chargeLabel', 'active', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        request.resource.data.name is string &&
+        request.resource.data.pricingMode == 'fixed' &&
+        request.resource.data.unitPrice is int && request.resource.data.unitPrice >= 0 &&
+        request.resource.data.chargeLabel is string &&
+        request.resource.data.active is bool &&
+        request.resource.data.sortOrder is int &&
+        validAudit(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /calendarOverrides/{dateId} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['date', 'isHoliday', 'name', 'reason', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        request.resource.data.date == dateId &&
+        request.resource.data.isHoliday is bool &&
+        request.resource.data.name is string &&
+        request.resource.data.reason is string &&
+        validAudit(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && validBooking(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.get('payment', null) == null && request.resource.data.get('paidAt', null) == null &&
+        (isAdmin() || request.resource.data.manualTotal == null) &&
+        validBookingOccupancyAfter(request.resource.data, bookingId);
+      allow update: if isStaff() && validBooking(request.resource.data) &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedBy == request.auth.uid &&
+        validPaymentUpdate(resource.data, request.resource.data) &&
+        preservesVenueSnapshot(resource.data, request.resource.data) &&
+        (isAdmin() || (
+          validStaffStatusTransition(resource.data.status, request.resource.data.status) &&
+          request.resource.data.manualTotal == resource.data.get('manualTotal', null) &&
+          request.resource.data.overrideReason == resource.data.get('overrideReason', '')
+        )) &&
+        (occupancyId(resource.data) == occupancyId(request.resource.data) || !bookingHoldsSlotAfter(resource.data, bookingId)) &&
+        validBookingOccupancyAfter(request.resource.data, bookingId);
+      allow delete: if false;
+    }
+
+    match /occupancies/{slotKey} {
+      allow read: if isStaff();
+      allow create, update: if slotKey == occupancyId(request.resource.data) && (
+        resource == null || (request.resource.data.kind == resource.data.kind &&
+          request.resource.data.get('bookingId', '') == resource.data.get('bookingId', ''))
+      ) && (
+        (isStaff() && validBookingOccupancy(request.resource.data) && matchesActiveBooking(request.resource.data)) ||
+        (isAdmin() && (validClosure(request.resource.data) || validPlaceholder(request.resource.data)))
+      );
+      allow delete: if (isAdmin() && resource.data.kind in ['closure', 'placeholder']) || (
+        isStaff() && resource.data.kind == 'booking' &&
+        (
+          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.status == 'void' ||
+          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.venueId != resource.data.venueId ||
+          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.date != resource.data.date ||
+          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.slotId != resource.data.slotId
+        )
+      );
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

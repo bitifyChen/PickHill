@@ -1,0 +1,71 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 1 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Load Firebase web configuration
+        env:
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs'
+
+          const config = JSON.parse(process.env.FIREBASE_WEB_CONFIG || '{}')
+          const required = { API_KEY: 'apiKey', AUTH_DOMAIN: 'authDomain', PROJECT_ID: 'projectId', APP_ID: 'appId' }
+          const optional = { STORAGE_BUCKET: 'storageBucket', MESSAGING_SENDER_ID: 'messagingSenderId' }
+          for (const field of Object.values(required)) {
+            if (typeof config[field] !== 'string' || !config[field].trim()) {
+              throw new Error('FIREBASE_WEB_CONFIG 缺少必要設定：' + field)
+            }
+          }
+          const lines = Object.entries({ ...required, ...optional }).map(([name, field]) => {
+            const value = config[field] ?? ''
+            if (typeof value !== 'string' || /[\r\n]/.test(value)) throw new Error('Firebase 設定格式錯誤：' + field)
+            return `VITE_FIREBASE_${name}=${value}`
+          })
+          appendFileSync(process.env.GITHUB_ENV, lines.join('\n') + '\n')
+          NODE
+      - run: npm run build
+        env:
+          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+      - name: Verify public files
+        run: test ! -e dist/prepare-image
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
