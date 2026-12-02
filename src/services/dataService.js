@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore'
 import { db, firebaseReady } from '@/lib/firebase'
 import { canTransitionStatus, occupancyKey, USER_ROLES } from '@/domain/constants'
-import { isBookingDate, paymentRecordError } from '@/domain/bookingPayments'
+import { isBookingDate, paymentRecordErrors } from '@/domain/bookingPayments'
 import { readDemoData, writeDemoData } from './demoData'
 
 const nowIso = () => new Date().toISOString()
@@ -132,7 +132,7 @@ export async function listOccupancies(filters = {}) {
 function bookingPayload(booking, current, actor, role, timestamp) {
   const originalStatus = current?.status || booking.status
   const autoConfirm = originalStatus === 'unpaid' && booking.status === 'unpaid' &&
-    booking.paymentConfirmation && Number(booking.paymentConfirmation.amount) >= booking.finalTotal
+    booking.paymentConfirmation && Number(booking.paymentConfirmation.amount) === booking.finalTotal
   const status = autoConfirm ? 'confirmed' : booking.status
   const changedStatus = originalStatus !== status
   if (booking.id && !current) throw new Error('找不到此訂單，請重新整理再試。')
@@ -151,8 +151,8 @@ function bookingPayload(booking, current, actor, role, timestamp) {
   ) {
     throw new Error('管理員例外修正狀態時必須填寫原因')
   }
-  if (booking.pricingIncomplete && status !== 'unconfirmed') {
-    throw new Error('待報價項目尚未完成，訂單只能保留為未確認')
+  if (booking.pricingIncomplete && !['unconfirmed', 'void'].includes(status)) {
+    throw new Error('請完成待報價項目後再變更訂單狀態。仍可保留為未確認或作廢。')
   }
   const manualTotal = booking.manualTotal ?? null
   const overrideReason = booking.overrideReason || ''
@@ -165,12 +165,11 @@ function bookingPayload(booking, current, actor, role, timestamp) {
   let payment = current?.payment ?? null
   if (booking.paymentConfirmation) {
     if (!current || payment || status === 'void' || booking.pricingIncomplete) throw new Error('目前無法確認此筆款項。')
-    const { amount, date } = booking.paymentConfirmation
-    const bank = String(booking.paymentConfirmation.bank || '').trim()
+    const { amount, date, time } = booking.paymentConfirmation
     const lastFive = String(booking.paymentConfirmation.lastFive || '').trim()
-    const error = paymentRecordError({ amount, date, bank, lastFive })
+    const [error] = Object.values(paymentRecordErrors({ amount, date, time, lastFive }, booking.finalTotal))
     if (error) throw new Error(error)
-    payment = { amount: Number(amount), date, bank, lastFive, confirmedBy: actorId(actor), confirmedAt: timestamp }
+    payment = { amount: Number(amount), date, time, lastFive, confirmedBy: actorId(actor), confirmedAt: timestamp }
   }
 
   const statusHistory = [...(current?.statusHistory || [])]

@@ -56,12 +56,11 @@ service cloud.firestore {
 
     function validPayment(data) {
       return data is map &&
-        data.keys().hasOnly(['amount', 'date', 'bank', 'lastFive', 'confirmedBy', 'confirmedAt']) &&
+        data.keys().hasOnly(['amount', 'date', 'time', 'lastFive', 'confirmedBy', 'confirmedAt']) &&
         data.amount is int && data.amount > 0 &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        data.bank is string &&
-        data.lastFive is string &&
-        ((data.bank == '' && data.lastFive == '') || (data.bank != '' && data.lastFive.matches('^[0-9]{5}$'))) &&
+        data.time is string && data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+        data.lastFive is string && data.lastFive.matches('^[0-9]{5}$') &&
         data.confirmedBy == request.auth.uid && data.confirmedAt is timestamp;
     }
 
@@ -71,7 +70,7 @@ service cloud.firestore {
       return payment == existing
         ? next.get('paidAt', null) == previous.get('paidAt', null)
         : existing == null && next.status != 'void' && !next.pricingIncomplete &&
-          validPayment(payment) && next.paidAt == payment.confirmedAt;
+          validPayment(payment) && payment.amount == next.finalTotal && next.paidAt == payment.confirmedAt;
     }
 
     function validBooking(data) {

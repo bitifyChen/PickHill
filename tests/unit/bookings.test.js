@@ -55,11 +55,34 @@ describe('示範模式的場次鎖', () => {
     expect(confirmed.payment).toBeNull()
     const paid = await saveBooking({
       ...confirmed,
-      paymentConfirmation: { date: '2026-11-01', amount: 3750, bank: '示意銀行', lastFive: '01234' },
+      paymentConfirmation: { date: '2026-11-01', time: '14:25', amount: 3750, lastFive: '01234' },
     }, actor, USER_ROLES.ADMIN)
-    expect(paid.payment).toMatchObject({ amount: 3750, lastFive: '01234', confirmedBy: actor.uid })
+    expect(paid.payment).toMatchObject({ amount: 3750, time: '14:25', lastFive: '01234', confirmedBy: actor.uid })
     const completed = await saveBooking({ ...paid, status: 'completed' }, actor, USER_ROLES.ADMIN)
     expect(completed.payment).toEqual(paid.payment)
     expect(completed.paidAt).toBe(paid.paidAt)
+  })
+
+  it('未付款訂單須核對全額、匯款日期時間及末五碼後才會成立', async () => {
+    const booking = await saveBooking({ ...baseBooking, status: 'unpaid' }, actor, USER_ROLES.ADMIN)
+    const payment = { amount: 3750, date: '2026-11-01', time: '14:25', lastFive: '01234' }
+    const confirm = (fields) => saveBooking({
+      ...booking, paymentConfirmation: { ...payment, ...fields },
+    }, actor, USER_ROLES.ADMIN)
+
+    await expect(confirm({ amount: 100 })).rejects.toThrow('實收金額須等於訂單總額')
+    await expect(confirm({ amount: 4000 })).rejects.toThrow('實收金額須等於訂單總額')
+    await expect(confirm({ time: '' })).rejects.toThrow('請填寫有效的匯款時間')
+    await expect(confirm({ lastFive: '1234' })).rejects.toThrow('請填寫匯款帳號末五碼')
+    await expect(confirm({})).resolves.toMatchObject({ status: 'confirmed', payment })
+  })
+
+  it('待報價的訂單可以保留未確認或作廢並釋放場次', async () => {
+    const booking = await saveBooking({ ...baseBooking, pricingIncomplete: true }, actor, USER_ROLES.ADMIN)
+    await expect(saveBooking({ ...booking, status: 'unpaid' }, actor, USER_ROLES.ADMIN))
+      .rejects.toThrow('請完成待報價項目')
+    await expect(saveBooking({ ...booking, status: 'void' }, actor, USER_ROLES.ADMIN))
+      .resolves.toMatchObject({ status: 'void', pricingIncomplete: true })
+    expect(await listOccupancies()).toEqual([])
   })
 })

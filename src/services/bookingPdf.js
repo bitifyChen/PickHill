@@ -77,52 +77,38 @@ function detailTable(title, rows, topMargin = 0) {
   }
 }
 
-function paymentSummary(booking, hasTransferAccount, pendingPricing, canPay) {
-  if (booking.status === 'void') return ['訂單原總額', '此訂單已作廢，請勿付款。']
+function paymentSummary(booking, pendingPricing, canPay) {
+  if (booking.status === 'void') return ['訂單原總額', '此訂單已作廢。']
   if (pendingPricing) {
-    return ['目前試算', '部分項目仍待報價，請等候森丘確認完整金額後再付款。']
+    return ['目前試算', '部分項目仍待報價。']
   }
   if (!Number.isFinite(booking.finalTotal)) return ['訂單總額', '請先向森丘確認付款金額。']
   if (booking.finalTotal === 0) return ['訂單總額', '此訂單無須付款。']
   if (booking.payment?.amount >= booking.finalTotal) {
-    return ['訂單總額', '已確認收款。如有疑問，請聯絡森丘。']
+    return ['訂單總額', '已確認全額到帳。']
   }
-  if (canPay) {
-    const message = hasTransferAccount
-      ? booking.payment ? '請核對訂單內容與應付餘額後再匯款。' : '請核對訂單內容與應付總額後再匯款。'
-      : '請等候森丘提供正式匯款資訊後再付款。'
-    return [booking.payment ? '訂單總額' : '應付總額', message]
-  }
-  return ['訂單總額', '請等候森丘確認訂單後，再依通知付款。']
+  if (canPay) return ['應付總額', '請依應付總額一次匯款。']
+  return ['訂單總額', '請與森丘核對付款紀錄。']
 }
 
-function transferDetails(booking, hasTransferAccount, canPay) {
-  const showPreview = !hasTransferAccount && (canPay || (['unconfirmed', 'unpaid'].includes(booking.status) &&
-    booking.finalTotal > (booking.payment?.amount ?? 0)))
-  if (!showPreview && !canPay) return []
-
-  const reconciliationText = `${showPreview ? '正式帳戶啟用後，' : ''}匯款完成請聯絡森丘。\n請提供匯出銀行及匯款帳號末五碼，方便對帳。`
+function transferDetails() {
   const { accountName, bankName, branchName, bankCode, accountNumber } = bookingPayment
   const fields = [
-    ['匯款銀行', showPreview ? '示意銀行・示意分行' : [bankName, branchName].filter(Boolean).join(' ')],
-    ['銀行代號', showPreview ? 'XXX' : bankCode],
+    ['匯款銀行', [bankName, branchName].filter(Boolean).join(' ')],
+    ['銀行代號', bankCode],
     ['戶名', accountName],
-    ['帳號', showPreview ? 'XXXX-XXXX-XXXX' : accountNumber],
+    ['帳號', accountNumber],
   ]
   return [
-    ...(showPreview ? [{
-      text: '帳戶申請中，以下為示意資料，請勿匯款。',
-      color: '#8a4715', fontSize: 9, margin: [0, 6, 0, 4],
-    }] : []),
     {
       stack: fields.map(([label, text]) => ({
-        columns: [{ width: 53, text: label, color: muted }, { width: '*', text }],
+        columns: [{ width: 53, text: label, color: muted }, { width: '*', text: text || '—' }],
         margin: [0, 0, 0, 2],
       })),
       margin: [0, 4, 0, 0],
     },
     {
-      text: reconciliationText,
+      text: '匯款完成後，請將匯款日期、時間及帳號末五碼傳給森丘，以便人工對帳。',
       fontSize: 9, color: muted, margin: [0, 5, 0, 0],
     },
   ]
@@ -131,15 +117,13 @@ function transferDetails(booking, hasTransferAccount, canPay) {
 export function buildBookingPdf(booking) {
   const slot = SLOTS.find(({ id }) => id === booking.slotId)
   const status = BOOKING_STATUSES[booking.status]
-  const { accountName, bankName, bankCode, accountNumber } = bookingPayment
-  const hasTransferAccount = [accountName, bankName, bankCode, accountNumber].every(Boolean)
   const pendingPricing = booking.pricingIncomplete ||
     [...(booking.addOns || []), ...(booking.equipment || [])].some(quotePending)
   const paidAmount = booking.payment?.amount ?? 0
-  const canPay = !pendingPricing && ['unpaid', 'confirmed', 'completed'].includes(booking.status) &&
-    Number.isFinite(booking.finalTotal) && booking.finalTotal > paidAmount && (!booking.paidAt || Boolean(booking.payment))
-  const [totalLabel, paymentText] = paymentSummary(booking, hasTransferAccount, pendingPricing, canPay)
-  const transfers = transferDetails(booking, hasTransferAccount, canPay)
+  const canPay = !pendingPricing && booking.status !== 'void' && !booking.payment && !booking.paidAt &&
+    Number.isFinite(booking.finalTotal) && booking.finalTotal > 0
+  const [totalLabel, paymentText] = paymentSummary(booking, pendingPricing, canPay)
+  const transfers = canPay ? transferDetails() : []
   const extras = extraRows(booking)
   const venuePrice = money(booking.venueCalculatedPrice)
   const adjusted = getOrderAdjustment(booking)
@@ -226,8 +210,7 @@ export function buildBookingPdf(booking) {
             { text: money(booking.finalTotal), fontSize: 25, color: accent, alignment: 'right' },
             { text: '新臺幣 TWD', fontSize: 8, color: muted, alignment: 'right' },
             ...(booking.payment && booking.status !== 'void' ? [
-              { ...amountLine('已收款', money(paidAmount)), margin: [0, 9, 0, 4] },
-              ...(canPay ? [amountLine('應付餘額', money(booking.finalTotal - paidAmount), { color: accent })] : []),
+              { ...amountLine('已收款', money(paidAmount)), margin: [0, 9, 0, 0] },
             ] : []),
           ] },
         ],

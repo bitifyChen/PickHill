@@ -25,6 +25,10 @@ export function getBookedVenuePrice(booking, { venueId, date, slotId }) {
   return { venueStandardPrice, venueCalculatedPrice, discountRate, isHoliday, holidayName, calendarSource, pricingRuleVersion }
 }
 
+function normalizeQuote(value) {
+  return value === '' || value == null ? null : Number(value)
+}
+
 export function calculateOrderPricing({
   venuePrice,
   attendeeCount,
@@ -38,16 +42,12 @@ export function calculateOrderPricing({
 
   const addOns = selectedAddOns.map((item) => {
     const unitPrice = Number(item.unitPrice || 0)
-    let subtotal = 0
     if (item.pricingMode === 'quote') {
-      if (item.quotedAmount === '' || item.quotedAmount === null || item.quotedAmount === undefined) {
-        pricingIncomplete = true
-      } else {
-        subtotal = Number(item.quotedAmount)
-      }
-    } else {
-      subtotal = item.billingUnit === 'perPerson' ? unitPrice * people : unitPrice
+      const quotedAmount = normalizeQuote(item.quotedAmount)
+      if (quotedAmount === null) pricingIncomplete = true
+      return { ...item, unitPrice, quotedAmount, subtotal: quotedAmount ?? 0 }
     }
+    const subtotal = item.billingUnit === 'perPerson' ? unitPrice * people : unitPrice
     return { ...item, unitPrice, subtotal }
   })
 
@@ -56,9 +56,12 @@ export function calculateOrderPricing({
     .map((item) => {
       const quantity = Number(item.quantity || 0)
       const unitPrice = Number(item.unitPrice || 0)
-      if (item.pricingMode === 'quote' && !item.quotedAmount) pricingIncomplete = true
-      const subtotal = item.pricingMode === 'quote' ? Number(item.quotedAmount || 0) : unitPrice * quantity
-      return { ...item, quantity, unitPrice, subtotal }
+      if (item.pricingMode === 'quote') {
+        const quotedAmount = normalizeQuote(item.quotedAmount)
+        if (quotedAmount === null) pricingIncomplete = true
+        return { ...item, quantity, unitPrice, quotedAmount, subtotal: quotedAmount ?? 0 }
+      }
+      return { ...item, quantity, unitPrice, subtotal: unitPrice * quantity }
     })
 
   const calculatedSubtotal = Number(venuePrice || 0) +

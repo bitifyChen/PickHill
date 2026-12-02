@@ -3,7 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { PhDownloadSimple as Download, PhX as X, PhWarningCircle as WarningCircle } from '@phosphor-icons/vue'
 import { BOOKING_STATUSES, SLOTS, canTransitionStatus, getAllowedStatuses, getBookingStatusCssVars, getSlot, USER_ROLES } from '@/domain/constants'
 import { calculateOrderPricing, calculateVenuePrice, formatTwd, getBookedVenuePrice, getOrderAdjustment } from '@/domain/pricing'
-import { paymentRecordError, todayInTaipei } from '@/domain/bookingPayments'
+import { paymentRecordErrors, todayInTaipei } from '@/domain/bookingPayments'
 
 const props = defineProps({
   open: Boolean,
@@ -135,7 +135,9 @@ const pricing = computed(() => pricingState.value.pricing)
 const pricingError = computed(() => pricingState.value.error)
 const adjustment = computed(() => getOrderAdjustment(pricing.value))
 const canConfirmPayment = computed(() => props.booking?.id && !props.booking.payment && form.status !== 'void' && !pricing.value.pricingIncomplete && pricing.value.finalTotal > 0)
-const paymentError = computed(() => form.paymentConfirmation ? paymentRecordError(form.paymentConfirmation) : '')
+const paymentErrors = computed(() => form.paymentConfirmation ? paymentRecordErrors(form.paymentConfirmation, pricing.value.finalTotal) : {})
+const paymentError = computed(() => Object.values(paymentErrors.value)[0] || '')
+const isPaymentFieldInvalid = (field) => touched.submitted && Boolean(paymentErrors.value[field])
 
 const statusOptions = computed(() => {
   if (!props.booking) return [form.status || 'unconfirmed']
@@ -163,7 +165,7 @@ const invalid = computed(() => ['venueId', 'date', 'slotId', 'status', 'name', '
 
 function startPaymentConfirmation() {
   touched.submitted = false
-  form.paymentConfirmation = { amount: null, date: todayInTaipei(), bank: '', lastFive: '' }
+  form.paymentConfirmation = { amount: '', date: todayInTaipei(), time: '', lastFive: '' }
 }
 
 function allowExit() {
@@ -308,19 +310,20 @@ async function submit() {
               <template v-if="booking?.payment">
                 <dl class="payment-summary">
                   <div><dt>實收金額</dt><dd>{{ formatTwd(booking.payment.amount) }}</dd></div>
-                  <div><dt>到帳日期</dt><dd>{{ booking.payment.date }}</dd></div>
-                  <div v-if="booking.payment.bank"><dt>匯出銀行／末五碼</dt><dd>{{ booking.payment.bank }}／{{ booking.payment.lastFive }}</dd></div>
+                  <div><dt>匯款時間</dt><dd>{{ [booking.payment.date, booking.payment.time].filter(Boolean).join(' ') }}</dd></div>
+                  <div v-if="booking.payment.bank"><dt>匯出銀行</dt><dd>{{ booking.payment.bank }}</dd></div>
+                  <div v-if="booking.payment.lastFive"><dt>帳號末五碼</dt><dd>{{ booking.payment.lastFive }}</dd></div>
                 </dl>
               </template>
               <template v-else-if="form.paymentConfirmation">
                 <div class="form-grid two-columns">
-                  <div class="field"><label for="payment-amount" class="required-field">實收金額</label><el-input-number id="payment-amount" v-model="form.paymentConfirmation.amount" :min="1" :precision="0" :controls="false" :placeholder="formatTwd(pricing.finalTotal)" aria-required="true" /></div>
-                  <div class="field"><label for="payment-date" class="required-field">到帳日期</label><el-date-picker id="payment-date" v-model="form.paymentConfirmation.date" type="date" value-format="YYYY-MM-DD" format="YYYY/MM/DD" aria-required="true" /></div>
-                  <div class="field"><label for="payment-bank">匯出銀行</label><el-input id="payment-bank" v-model.trim="form.paymentConfirmation.bank" placeholder="匯款時填寫" /></div>
-                  <div class="field"><label for="payment-last-five">帳號末五碼</label><el-input id="payment-last-five" v-model.trim="form.paymentConfirmation.lastFive" inputmode="numeric" maxlength="5" placeholder="匯款時填寫" /></div>
+                  <div class="field" :class="{ 'field-invalid': isPaymentFieldInvalid('amount') }"><label for="payment-amount" class="required-field">實收金額</label><el-input id="payment-amount" v-model.trim="form.paymentConfirmation.amount" inputmode="numeric" :placeholder="formatTwd(pricing.finalTotal)" aria-required="true" :aria-invalid="isPaymentFieldInvalid('amount')" /></div>
+                  <div class="field" :class="{ 'field-invalid': isPaymentFieldInvalid('date') }"><label for="payment-date" class="required-field">匯款日期</label><el-date-picker id="payment-date" v-model="form.paymentConfirmation.date" type="date" value-format="YYYY-MM-DD" format="YYYY/MM/DD" aria-required="true" :aria-invalid="isPaymentFieldInvalid('date')" /></div>
+                  <div class="field" :class="{ 'field-invalid': isPaymentFieldInvalid('time') }"><label for="payment-time" class="required-field">匯款時間</label><el-input id="payment-time" v-model="form.paymentConfirmation.time" type="time" aria-required="true" :aria-invalid="isPaymentFieldInvalid('time')" /></div>
+                  <div class="field" :class="{ 'field-invalid': isPaymentFieldInvalid('lastFive') }"><label for="payment-last-five" class="required-field">帳號末五碼</label><el-input id="payment-last-five" v-model.trim="form.paymentConfirmation.lastFive" inputmode="numeric" maxlength="5" aria-required="true" :aria-invalid="isPaymentFieldInvalid('lastFive')" /></div>
                 </div>
                 <div class="section-heading">
-                  <small>{{ booking.status === 'unpaid' && form.status === 'unpaid' ? '儲存後會記錄到帳。款項收齊時，訂單會更新為已成立。' : '儲存訂單後會記錄本次到帳。' }}</small>
+                  <small>{{ booking.status === 'unpaid' && form.status === 'unpaid' ? '核對全額到帳後儲存，訂單將更新為已成立。' : '核對全額到帳後儲存。' }}</small>
                   <button class="button-secondary" type="button" :disabled="saving" @click="form.paymentConfirmation = null">取消登錄</button>
                 </div>
               </template>

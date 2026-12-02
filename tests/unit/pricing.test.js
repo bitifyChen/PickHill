@@ -47,13 +47,16 @@ describe('訂單加總與價格快照', () => {
     expect(total.finalTotal).toBe(5620)
   })
 
-  it('待報價未輸入金額時標示未完成', () => {
+  it.each(['', undefined, null])('未輸入的報價 %s 儲存為 null 並標示未完成', (quotedAmount) => {
     const total = calculateOrderPricing({
       venuePrice: 5000,
       attendeeCount: 6,
-      selectedAddOns: [{ id: 'dinner', pricingMode: 'quote', billingUnit: 'perPerson', quotedAmount: '' }],
+      selectedAddOns: [{ id: 'dinner', pricingMode: 'quote', billingUnit: 'perPerson', quotedAmount }],
+      equipment: [{ id: 'rental', pricingMode: 'quote', quantity: 1, quotedAmount }],
     })
     expect(total.pricingIncomplete).toBe(true)
+    expect(total.addOns[0]).toMatchObject({ quotedAmount: null, subtotal: 0 })
+    expect(total.equipment[0]).toMatchObject({ quotedAmount: null, subtotal: 0 })
   })
 
   it('覆寫總額時要求調整原因', () => {

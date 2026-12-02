@@ -208,7 +208,7 @@ function openContextMenu(event, day, item) {
                       <span>{{ item.booking.attendeeCount || 0 }} 人</span>
                       <strong>{{ formatTwd(item.booking.finalTotal) }}</strong>
                     </div>
-                    <small v-else>{{ item.entry.reason || (item.entry.kind === 'placeholder' ? '公開顯示為已出租' : '未填原因') }}</small>
+                    <small v-else>{{ item.entry.reason || (item.entry.kind === 'placeholder' ? '場次保留中' : '未填原因') }}</small>
                   </template>
                   <template v-else>
                     <LockSimple v-if="item.entry.kind === 'closure'" :size="13" weight="bold" />

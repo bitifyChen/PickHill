@@ -159,15 +159,41 @@ describe('訂單與 occupancy', () => {
     await assertFails(updateDoc(currentRef, { ...edited, paidAt: edited.updatedAt }))
     await assertFails(updateDoc(currentRef, { ...edited, manualTotal: 2000, finalTotal: 2000 }))
     const payment = {
-      amount: 3000, date: '2026-11-12', bank: '示意銀行', lastFive: '01234',
+      amount: 3000, date: '2026-11-12', time: '14:25', lastFive: '01234',
       confirmedBy: 'staff-1', confirmedAt: edited.updatedAt,
     }
-    await assertSucceeds(updateDoc(currentRef, { ...edited, payment, paidAt: payment.confirmedAt }))
+    const confirmPayment = (details) => updateDoc(currentRef, {
+      ...edited, payment: details, paidAt: details.confirmedAt,
+    })
+    await assertFails(confirmPayment({ ...payment, amount: 100 }))
+    await assertFails(confirmPayment({ ...payment, amount: 3500 }))
+    await assertFails(confirmPayment({ ...payment, time: '24:00' }))
+    await assertFails(confirmPayment({ ...payment, lastFive: '' }))
+    await assertSucceeds(confirmPayment(payment))
     const batch = writeBatch(db)
     batch.update(currentRef, { ...edited, status: 'completed' })
     batch.update(doc(db, 'occupancies', slotId), { status: 'completed' })
     await assertSucceeds(batch.commit())
     await assertFails(updateDoc(currentRef, { ...edited, payment: null, paidAt: null }))
+  })
+
+  it('舊付款紀錄未包含匯款時間時仍可編輯訂單備註', async () => {
+    const now = Timestamp.now()
+    const oldPayment = {
+      amount: 100, date: '2026-11-12', bank: '示意銀行', lastFive: '01234',
+      confirmedBy: 'staff-1', confirmedAt: now,
+    }
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'bookings/legacy'), { ...booking('unpaid'), payment: oldPayment, paidAt: now })
+      await setDoc(doc(db, 'occupancies', slotId), {
+        kind: 'booking', bookingId: 'legacy', venueId: 'forest-court', date: '2026-11-12',
+        slotId: 'morning', status: 'unpaid', createdBy: 'staff-1', createdAt: now,
+      })
+    })
+    await assertSucceeds(updateDoc(doc(googleContext('staff-1'), 'bookings/legacy'), {
+      notes: '保留原收款紀錄', updatedBy: 'staff-1', updatedAt: serverTimestamp(),
+    }))
   })
 
   it('同一 occupancy 的兩筆交易只能有一筆取得場次', async () => {
