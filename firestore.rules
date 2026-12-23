@@ -207,6 +207,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /staffSettings/bookingPayment {
+      allow get: if isStaff();
+    }
+
     match /venues/{venueId} {
       allow read: if isStaff();
       allow create, update: if isAdmin() &&

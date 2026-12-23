@@ -1,5 +1,5 @@
 import { siteConfig } from '@/config/site'
-import { bookingPayment } from '@/config/bookingPayment'
+import { getBookingPayment } from '@/config/bookingPayment'
 import { BOOKING_STATUSES, SLOTS } from '@/domain/constants'
 import { formatTwd, getOrderAdjustment } from '@/domain/pricing'
 
@@ -91,7 +91,7 @@ function paymentSummary(booking, pendingPricing, canPay) {
   return ['訂單總額', '請與森丘核對付款紀錄。']
 }
 
-function transferDetails() {
+function transferDetails(bookingPayment) {
   const { accountName, bankName, branchName, bankCode, accountNumber } = bookingPayment
   const fields = [
     ['匯款銀行名稱', [bankName, branchName].filter(Boolean).join(' ')],
@@ -114,16 +114,21 @@ function transferDetails() {
   ]
 }
 
-export function buildBookingPdf(booking) {
-  const slot = SLOTS.find(({ id }) => id === booking.slotId)
-  const status = BOOKING_STATUSES[booking.status]
+function paymentState(booking) {
   const pendingPricing = booking.pricingIncomplete ||
     [...(booking.addOns || []), ...(booking.equipment || [])].some(quotePending)
-  const paidAmount = booking.payment?.amount ?? 0
   const canPay = !pendingPricing && booking.status !== 'void' && !booking.payment && !booking.paidAt &&
     Number.isFinite(booking.finalTotal) && booking.finalTotal > 0
+  return { pendingPricing, canPay }
+}
+
+export function buildBookingPdf(booking, payment) {
+  const paidAmount = booking.payment?.amount ?? 0
+  const slot = SLOTS.find(({ id }) => id === booking.slotId)
+  const status = BOOKING_STATUSES[booking.status]
+  const { pendingPricing, canPay } = paymentState(booking)
   const [totalLabel, paymentText] = paymentSummary(booking, pendingPricing, canPay)
-  const transfers = canPay ? transferDetails() : []
+  const transfers = canPay ? transferDetails(payment) : []
   const extras = extraRows(booking)
   const venuePrice = money(booking.venueCalculatedPrice)
   const adjusted = getOrderAdjustment(booking)
@@ -221,10 +226,11 @@ export function buildBookingPdf(booking) {
 }
 
 export async function downloadBookingPdf(booking) {
+  const payment = paymentState(booking).canPay ? await getBookingPayment() : null
   const { default: pdfMake } = await import('pdfmake/build/pdfmake')
   const fontUrl = new URL(`${import.meta.env.BASE_URL}fonts/NotoSansTC-Regular.otf`, window.location.origin).href
   pdfMake.setUrlAccessPolicy(url => url === fontUrl)
   pdfMake.addFonts({ NotoSansTC: { normal: { url: fontUrl, cache: true } } })
   const fileId = String(booking.id).replace(/[^a-zA-Z0-9_-]+/g, '_')
-  await pdfMake.createPdf(buildBookingPdf(booking)).download(`PickHill-訂單-${fileId}.pdf`)
+  await pdfMake.createPdf(buildBookingPdf(booking, payment)).download(`PickHill-訂單-${fileId}.pdf`)
 }

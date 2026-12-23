@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { PhCopy as Copy, PhDownloadSimple as Download, PhX as X, PhWarningCircle as WarningCircle } from '@phosphor-icons/vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { bookingPayment } from '@/config/bookingPayment'
+import { getBookingPayment } from '@/config/bookingPayment'
 import { BOOKING_STATUSES, SLOTS, canTransitionStatus, getAllowedStatuses, getBookingStatusCssVars, getSlot, USER_ROLES } from '@/domain/constants'
 import { calculateOrderPricing, calculateVenuePrice, formatTwd, getBookedVenuePrice, getOrderAdjustment } from '@/domain/pricing'
 import { paymentRecordErrors, todayInTaipei, transferMessage } from '@/domain/bookingPayments'
@@ -186,9 +186,12 @@ function openSlotActions(event) {
 async function copyInstructions() {
   let text
   try {
-    text = transferMessage(props.booking, bookingPayment)
+    const booking = props.booking
+    const payment = await getBookingPayment()
+    if (!props.open || props.booking !== booking || dirty.value) return
+    text = transferMessage(booking, payment)
   } catch (error) {
-    ElMessage.error(error.message)
+    ElMessage.error(error.code ? '無法讀取匯款資訊，請確認網路及登入狀態。' : error.message)
     return
   }
   try {

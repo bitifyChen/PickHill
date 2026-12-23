@@ -65,6 +65,21 @@ describe('身份與角色', () => {
     await assertFails(getDocs(collection(testEnv.unauthenticatedContext().firestore(), 'bookings')))
   })
 
+  it('只有啟用中的後台成員可單筆讀取匯款資料，前端不得列舉、改寫或刪除', async () => {
+    const path = 'staffSettings/bookingPayment'
+    await testEnv.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), path), { accountNumber: '000' }))
+    for (const uid of ['staff-1', 'admin-1']) {
+      const db = googleContext(uid)
+      await assertSucceeds(getDoc(doc(db, path)))
+      await assertFails(getDocs(collection(db, 'staffSettings')))
+      await assertFails(setDoc(doc(db, path), { accountNumber: '001' }))
+      await assertFails(deleteDoc(doc(db, path)))
+    }
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), path)))
+    await assertFails(getDoc(doc(googleContext('disabled-1'), path)))
+    await assertFails(getDoc(doc(googleContext('new-user'), path)))
+  })
+
   it('使用者不能修改自己的角色', async () => {
     await assertFails(updateDoc(doc(googleContext('staff-1'), 'adminMembers', memberEmail('staff-1')), { role: 'admin' }))
     await assertFails(setDoc(doc(googleContext('new-user'), 'adminMembers', memberEmail('new-user')), memberData('new-user', 'admin')))
