@@ -21,6 +21,17 @@
   --el-font-size-base: 14px;
 }
 
+.admin-shell .el-button--danger:not(.is-link, .is-plain),
+.drawer-backdrop .el-button--danger,
+.el-message-box .el-button--danger {
+  --el-button-bg-color: #c52a2a;
+  --el-button-border-color: #c52a2a;
+  --el-button-hover-bg-color: #a61e1e;
+  --el-button-hover-border-color: #a61e1e;
+  --el-button-active-bg-color: #901b1b;
+  --el-button-active-border-color: #901b1b;
+}
+
 .admin-shell .el-select,
 .admin-shell .el-date-editor,
 .admin-shell .el-input-number,

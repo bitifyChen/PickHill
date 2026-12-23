@@ -231,7 +231,7 @@ service cloud.firestore {
         request.resource.data.active is bool &&
         request.resource.data.sortOrder is int &&
         validAudit(request.resource.data);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /equipment/{itemId} {
@@ -280,12 +280,12 @@ service cloud.firestore {
         )) &&
         (occupancyId(resource.data) == occupancyId(request.resource.data) || !bookingHoldsSlotAfter(resource.data, bookingId)) &&
         validBookingOccupancyAfter(request.resource.data, bookingId);
-      allow delete: if false;
+      allow delete: if isAdmin() && resource.data.status == 'void' &&
+        !bookingHoldsSlotAfter(resource.data, bookingId);
     }
 
     function calendarState(entry) {
-      return entry.kind == 'closure' ? 'contact' :
-        (entry.kind == 'booking' && entry.status == 'unconfirmed' ? 'hidden' : 'booked');
+      return entry.kind == 'closure' ? 'contact' : 'booked';
     }
 
     function calendarMatches(slotKey, state) {

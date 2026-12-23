@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { PhPlus as Plus } from '@phosphor-icons/vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import BaseModal from '@/components/admin/BaseModal.vue'
 import DynamicForm from '@/components/admin/DynamicForm.vue'
 import DynamicTable from '@/components/admin/DynamicTable.vue'
@@ -97,6 +98,23 @@ async function toggle(item) {
   await operations.persistCatalog(props.kind, { ...item, active: !item.active }, auth.user)
 }
 
+async function removeAddOn(item) {
+  if (!auth.isAdmin || props.kind !== 'addOns' || operations.loading) return
+  try {
+    await ElMessageBox.confirm(
+      `確定要刪除「${item.name}」嗎？刪除後無法復原，既有訂單會保留原項目與金額。`,
+      '刪除附加項目',
+      { type: 'warning', confirmButtonText: '確認刪除', cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger', closeOnClickModal: false },
+    )
+    await operations.removeAddOn(item, auth.profile.role)
+    ElMessage.success('已刪除附加項目')
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(error.code === 'permission-denied' ? '沒有刪除附加項目的權限。' : error.message || '刪除失敗，請稍後再試。')
+  }
+}
+
 onMounted(() => operations.loadCatalogs())
 watch(() => props.kind, () => operations.loadCatalogs())
 </script>
@@ -111,6 +129,7 @@ watch(() => props.kind, () => operations.loadCatalogs())
       :search="searchFields"
       :loading="operations.loading"
       :edit="openEdit"
+      :action-width="kind === 'addOns' ? 190 : 136"
       :pagination="{ pageSize: 10 }"
       :empty-text="`尚未建立${definition.singular}。`"
     >
@@ -119,6 +138,7 @@ watch(() => props.kind, () => operations.loadCatalogs())
       <template #actions="{ row }">
         <el-button type="primary" link @click="openEdit(row)">編輯</el-button>
         <el-button :type="row.active ? 'danger' : 'success'" link @click="toggle(row)">{{ row.active ? '停用' : '啟用' }}</el-button>
+        <el-button v-if="kind === 'addOns' && auth.isAdmin" type="danger" :disabled="operations.loading" @click="removeAddOn(row)">刪除</el-button>
       </template>
     </DynamicTable>
 

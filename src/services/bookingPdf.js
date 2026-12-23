@@ -94,7 +94,7 @@ function paymentSummary(booking, pendingPricing, canPay) {
 function transferDetails() {
   const { accountName, bankName, branchName, bankCode, accountNumber } = bookingPayment
   const fields = [
-    ['匯款銀行', [bankName, branchName].filter(Boolean).join(' ')],
+    ['匯款銀行名稱', [bankName, branchName].filter(Boolean).join(' ')],
     ['銀行代號', bankCode],
     ['戶名', accountName],
     ['帳號', accountNumber],
@@ -102,7 +102,7 @@ function transferDetails() {
   return [
     {
       stack: fields.map(([label, text]) => ({
-        columns: [{ width: 53, text: label, color: muted }, { width: '*', text: text || '—' }],
+        columns: [{ width: 76, text: `${label}：`, color: muted }, { width: '*', text: text || '—' }],
         margin: [0, 0, 0, 2],
       })),
       margin: [0, 4, 0, 0],

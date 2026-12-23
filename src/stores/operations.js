@@ -3,9 +3,11 @@ import { defineStore } from 'pinia'
 import {
   createClosure,
   createPlaceholder,
+  deleteAddOn,
   deleteCalendarOverride,
   deleteClosure,
   deletePlaceholder,
+  deleteVoidedBooking,
   listBookings,
   listCalendarOverrides,
   listCatalog,
@@ -86,6 +88,13 @@ export const useOperationsStore = defineStore('operations', () => {
     })
   }
 
+  async function removeBooking(booking, role) {
+    return run(async () => {
+      await deleteVoidedBooking(booking, role)
+      bookings.value = bookings.value.filter(item => item.id !== booking.id)
+    })
+  }
+
   async function persistCatalog(kind, item, actor) {
     return run(async () => {
       const saved = await saveCatalogItem(kind, item, actor)
@@ -94,6 +103,13 @@ export const useOperationsStore = defineStore('operations', () => {
       if (index === -1) collection.value.push(saved)
       else collection.value[index] = saved
       return saved
+    })
+  }
+
+  async function removeAddOn(item, role) {
+    return run(async () => {
+      await deleteAddOn(item, role)
+      addOns.value = addOns.value.filter(entry => entry.id !== item.id)
     })
   }
 
@@ -163,7 +179,9 @@ export const useOperationsStore = defineStore('operations', () => {
     loadCalendar,
     loadAllBookings,
     persistBooking,
+    removeBooking,
     persistCatalog,
+    removeAddOn,
     addClosure,
     addPlaceholder,
     removeClosure,

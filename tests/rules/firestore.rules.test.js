@@ -92,6 +92,18 @@ describe('身份與角色', () => {
     await assertSucceeds(getDocs(collection(googleContext('second-user'), 'bookings')))
   })
 
+  it('僅管理員可以刪除附加項目，場地和器材仍禁止刪除', async () => {
+    const admin = googleContext('admin-1')
+    const path = 'addOns/test'
+    await setDoc(doc(admin, path), { name: '測試餐點', active: true, pricingMode: 'fixed', billingUnit: 'perPerson',
+      unitPrice: 100, sortOrder: 1, createdAt: Timestamp.now(), updatedAt: Timestamp.now(), createdBy: 'admin-1', updatedBy: 'admin-1' })
+    await assertFails(deleteDoc(doc(testEnv.unauthenticatedContext().firestore(), path)))
+    await assertFails(deleteDoc(doc(googleContext('staff-1'), path)))
+    await assertSucceeds(deleteDoc(doc(admin, path)))
+    await assertFails(deleteDoc(doc(admin, 'equipment/test')))
+    await assertFails(deleteDoc(doc(admin, 'venues/test')))
+  })
+
   it('staff 不能管理場地，admin 可以', async () => {
     const now = Timestamp.now()
     const payload = {
@@ -190,13 +202,15 @@ describe('訂單與 occupancy', () => {
 
     const batch = writeBatch(db)
     batch.set(doc(db, 'bookings/order-2'), order)
-    batch.delete(doc(db, 'publicCalendar', slotId))
+    batch.set(doc(db, 'publicCalendar', slotId), { state: 'booked' })
     batch.set(doc(db, 'occupancies/forest-court--2026-11-12--morning'), {
       kind: 'booking', bookingId: 'order-2', venueId: 'forest-court', date: '2026-11-12',
       slotId: 'morning', status: 'unconfirmed', createdBy: 'staff-1', createdAt: Timestamp.now(),
     })
     await assertSucceeds(batch.commit())
     const owner = googleContext('admin-1')
+    await assertFails(deleteDoc(doc(owner, 'bookings/order-2')))
+    await assertFails(deleteDoc(doc(owner, 'publicCalendar', slotId)))
     await assertFails(updateDoc(doc(owner, 'bookings/order-2'), { venueCalculatedPrice: 3000, updatedBy: 'admin-1', updatedAt: Timestamp.now() }))
     await assertFails(updateDoc(doc(owner, 'occupancies', slotId), { status: 'confirmed' }))
   })
@@ -216,6 +230,9 @@ describe('訂單與 occupancy', () => {
     const db = googleContext('staff-1')
     const edited = { updatedBy: 'staff-1', updatedAt: Timestamp.now() }
     await assertSucceeds(updateDoc(doc(db, 'bookings/voided'), { ...edited, notes: '補記作廢原因' }))
+    await assertFails(deleteDoc(doc(db, 'bookings/voided')))
+    await assertSucceeds(deleteDoc(doc(googleContext('admin-1'), 'bookings/voided')))
+    if ((await getDoc(doc(db, 'occupancies', slotId))).data().bookingId !== 'current') throw new Error('誤刪其他訂單場次')
 
     const currentRef = doc(db, 'bookings/current')
     await assertFails(updateDoc(currentRef, { ...edited, paidAt: edited.updatedAt }))

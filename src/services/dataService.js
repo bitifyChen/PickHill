@@ -8,6 +8,7 @@ import {
   query,
   runTransaction,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore'
 import { db, firebaseReady } from '@/lib/firebase'
@@ -74,6 +75,7 @@ export async function saveCatalogItem(kind, item, actor) {
   if (!firebaseReady) {
     const data = readDemoData()
     const index = data[kind].findIndex((entry) => entry.id === id)
+    if (kind === 'addOns' && item.id && index < 0) throw new Error('此附加項目已被刪除。')
     const timestamp = nowIso()
     const next = {
       ...item,
@@ -98,8 +100,31 @@ export async function saveCatalogItem(kind, item, actor) {
     updatedBy: actorId(actor),
   }
   delete payload.id
-  await setDoc(doc(db, kind, id), payload, { merge: true })
+  const ref = doc(db, kind, id)
+  if (kind === 'addOns' && item.id) await updateDoc(ref, payload)
+  else await setDoc(ref, payload, { merge: true })
   return { id, ...payload }
+}
+
+export async function deleteAddOn(item, role) {
+  if (role !== USER_ROLES.ADMIN || !item?.id) throw new Error('只有管理員可以刪除附加項目。')
+  function checkCurrent(current) {
+    if (!current || current.updatedAt?.valueOf() !== item.updatedAt?.valueOf()) {
+      throw new Error('此附加項目已變更或已刪除，請重新整理後再試。')
+    }
+  }
+  if (!firebaseReady) {
+    const data = readDemoData()
+    checkCurrent(data.addOns.find(entry => entry.id === item.id))
+    data.addOns = data.addOns.filter(entry => entry.id !== item.id)
+    writeDemoData(data)
+    return
+  }
+  const ref = doc(db, 'addOns', item.id)
+  await runTransaction(db, async transaction => {
+    checkCurrent((await transaction.get(ref)).data())
+    transaction.delete(ref)
+  })
 }
 
 export async function listBookings(filters = {}) {
@@ -294,6 +319,30 @@ export async function saveBooking(booking, actor, role = USER_ROLES.STAFF) {
       syncPublicSlot(transaction, occupancy)
     }
     return { id, ...payload }
+  })
+}
+
+export async function deleteVoidedBooking(booking, role) {
+  if (role !== USER_ROLES.ADMIN || !booking?.id || booking.status !== 'void') {
+    throw new Error('只有管理員可以刪除已作廢的訂單。')
+  }
+  function checkCurrent(current) {
+    if (current?.status !== 'void' || !booking.updatedAt ||
+      current.updatedAt?.valueOf() !== booking.updatedAt.valueOf()) {
+      throw new Error('訂單已變更或已刪除，請重新整理後再試。')
+    }
+  }
+  if (!firebaseReady) {
+    const data = readDemoData()
+    checkCurrent(data.bookings.find(item => item.id === booking.id))
+    data.bookings = data.bookings.filter(item => item.id !== booking.id)
+    writeDemoData(data)
+    return
+  }
+  const ref = doc(db, 'bookings', booking.id)
+  await runTransaction(db, async transaction => {
+    checkCurrent((await transaction.get(ref)).data())
+    transaction.delete(ref)
   })
 }
 

@@ -9,8 +9,7 @@ export const siteConfig = {
   lineLabel: '立即預約',
   instagramUrl: 'https://www.instagram.com/pick_hill_/',
   publicVenueId: 'forest-court',
-  address: '場地地址待設定',
-  phone: '聯絡電話待設定',
+  address: '421臺中市后里區眉山里月眉西路250巷88號',
   email: 'hello@example.com',
 }
 

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { PhMapPin as MapPin, PhPhone as Phone } from '@phosphor-icons/vue'
+import { PhMapPin as MapPin } from '@phosphor-icons/vue'
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
 import { faInstagram, faLine } from '@fortawesome/free-brands-svg-icons'
 import { Fade } from '@animate-ui/vue/primitives/effects/fade'
@@ -388,7 +388,6 @@ onBeforeUnmount(() => {
           <div class="footer-contact">
             <h2>聯絡我們</h2>
             <p><MapPin :size="18" aria-hidden="true" />{{ siteConfig.address }}</p>
-            <p><Phone :size="18" aria-hidden="true" />{{ siteConfig.phone }}</p>
           </div>
           <div class="footer-social-group">
             <h2>社群資料</h2>

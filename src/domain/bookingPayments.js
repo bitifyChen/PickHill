@@ -1,4 +1,32 @@
+import { addDays, format, parseISO } from 'date-fns'
+
 const taipeiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' })
+
+export function transferMessage({ createdAt, date }, { bankName, branchName, bankCode, accountNumber, accountName }) {
+  const created = createdAt?.toDate?.() ?? new Date(createdAt)
+  if (!createdAt || !Number.isFinite(created.getTime()) || !isBookingDate(date)) {
+    throw new Error('請確認訂單成立日與活動日期。')
+  }
+  if (![bankName, branchName, bankCode, accountNumber, accountName].every(Boolean)) {
+    throw new Error('匯款資訊尚未設定完整。')
+  }
+  const deadline = format(addDays(parseISO(taipeiDate.format(created)), 7), 'yyyy-MM-dd')
+  const period = date < deadline ? '24 小時內' : `7 日內（${deadline.replaceAll('-', '/')}）`
+  return `預訂成功｜歡迎蒞臨森丘
+
+感謝您選擇森丘匹克球莊園！期待您在摩天輪下的悠然景致中，與親友共享專屬的運動時光，創造值得珍藏的美好回憶。
+
+請於訂單成立後 ${period} 完成匯款，逾期將自動取消訂單。
+
+｜匯款資訊｜
+
+銀行名稱：${bankName} ${branchName}
+銀行代碼：${bankCode}
+匯款帳號：${accountNumber}
+帳戶名稱：${accountName}
+
+匯款後請提供帳號末五碼，以利核對款項。`
+}
 
 export function todayInTaipei() {
   return taipeiDate.format(new Date())

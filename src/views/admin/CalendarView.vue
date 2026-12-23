@@ -5,6 +5,7 @@ import { zhTW } from 'date-fns/locale'
 import { PhCaretLeft as CaretLeft, PhCaretRight as CaretRight, PhPlus as Plus } from '@phosphor-icons/vue'
 import BookingCalendar from '@/components/admin/BookingCalendar.vue'
 import BookingDrawer from '@/components/admin/BookingDrawer.vue'
+import BookingRemoval from '@/components/admin/BookingRemoval.vue'
 import BaseModal from '@/components/admin/BaseModal.vue'
 import { useOperationsStore } from '@/stores/operations'
 import { useAuthStore } from '@/stores/auth'
@@ -30,6 +31,7 @@ const placeholderOpen = ref(false)
 const placeholderForm = reactive({ venueId: '', date: '', slotId: 'morning', reason: '' })
 const selectedPlaceholder = ref(null)
 const contextMenu = reactive({ open: false, x: 0, y: 0, slot: null })
+const contextBooking = computed(() => operations.bookings.find(item => item.id === contextMenu.slot?.occupancy?.bookingId))
 
 const periodTitle = computed(() => {
   if (viewMode.value === 'month') return format(focusDate.value, 'yyyy 年 M 月', { locale: zhTW })
@@ -117,7 +119,8 @@ function selectSlot(payload) {
   drawerOpen.value = true
 }
 
-function closeContextMenu() {
+function closeContextMenu(event) {
+  if (event?.target?.closest('.el-message-box')) return
   contextMenu.open = false
 }
 
@@ -127,7 +130,7 @@ function onDocumentKeydown(event) {
 
 function openContextMenu(payload) {
   const menuWidth = 190
-  const menuHeight = payload.occupancy ? 54 : auth.isAdmin ? 146 : 54
+  const menuHeight = payload.occupancy?.kind === 'booking' ? 100 : payload.occupancy ? 54 : auth.isAdmin ? 146 : 54
   contextMenu.x = Math.max(8, Math.min(payload.clientX || window.innerWidth / 2, window.innerWidth - menuWidth - 8))
   contextMenu.y = Math.max(8, Math.min(payload.clientY || window.innerHeight / 2, window.innerHeight - menuHeight - 8))
   contextMenu.slot = { date: payload.date, slotId: payload.slotId, venueId: venueId.value, occupancy: payload.occupancy }
@@ -238,6 +241,7 @@ async function removeClosure() {
         <button type="button" role="menuitem" @click="chooseContextAction('open')">
           {{ contextMenu.slot.occupancy.kind === 'booking' ? '查看／編輯訂單' : contextMenu.slot.occupancy.kind === 'placeholder' ? '查看假訂單' : '查看封鎖場次' }}
         </button>
+        <BookingRemoval v-if="contextBooking" role="menuitem" :booking="contextBooking" @done="closeContextMenu(); load()" />
       </template>
       <template v-else>
         <button type="button" role="menuitem" @click="chooseContextAction('booking')">成立訂單</button>
@@ -261,6 +265,7 @@ async function removeClosure() {
       :allow-slot-actions="auth.isAdmin && Boolean(selectedSlot?.fromCalendar)"
       @close="drawerOpen = false"
       @save="saveBooking"
+      @removed="load"
       @slot-actions="openSlotActions"
     />
 
@@ -306,8 +311,9 @@ async function removeClosure() {
 .closure-summary span { color: var(--text-soft); }
 .danger { margin-right: auto; color: var(--danger); }
 .slot-context-menu { position: fixed; z-index: calc(var(--layer-modal) - 1); display: grid; width: 182px; overflow: hidden; border: 1px solid #dbe3ed; border-radius: 12px; padding: 6px; background: #fff; box-shadow: 0 18px 46px rgb(15 23 42 / .18); }
-.slot-context-menu button { min-height: 40px; border: 0; border-radius: 8px; padding: 0 12px; background: transparent; color: #334155; font-size: .84rem; font-weight: 700; text-align: left; }
-.slot-context-menu button:hover, .slot-context-menu button:focus-visible { background: #eff6ff; color: #1d4ed8; outline: none; }
+.slot-context-menu button { min-height: 40px; border: 0; border-radius: 8px; padding: 0 12px; font-size: .84rem; font-weight: 700; text-align: left; }
+.slot-context-menu button:not(.booking-removal) { background: transparent; color: #334155; }
+.slot-context-menu button:not(.booking-removal):is(:hover, :focus-visible) { background: #eff6ff; color: #1d4ed8; outline: none; }
 @media (max-width: 1100px) {
   .calendar-toolbar { grid-template-columns: 1fr auto; }
   .period-control { grid-column: 1 / -1; grid-row: 2; justify-content: center; }

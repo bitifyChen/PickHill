@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import BookingDrawer from '@/components/admin/BookingDrawer.vue'
+import BookingRemoval from '@/components/admin/BookingRemoval.vue'
 import DynamicTable from '@/components/admin/DynamicTable.vue'
 import StatusBadge from '@/components/admin/StatusBadge.vue'
 import { useOperationsStore } from '@/stores/operations'
@@ -43,18 +44,15 @@ const searchFields = computed(() => [
 
 const customerField = (field) => (_, row) => row.customer?.[field] || '—'
 const columns = [
-  { prop: 'date', label: '日期', width: 130 },
-  { prop: 'slotLabel', label: '場次', width: 92, format: (_, row) => getSlot(row.slotId).label },
-  { prop: 'slotTime', label: '時間', width: 130, format: (_, row) => getSlot(row.slotId).time },
-  { prop: 'customer.name', label: '姓名', minWidth: 120, format: customerField('name') },
-  { prop: 'customer.phone', label: '電話', minWidth: 140, format: customerField('phone') },
-  { prop: 'customer.email', label: 'Email', minWidth: 190, format: customerField('email') },
-  { prop: 'customer.lineName', label: 'LINE 名稱', minWidth: 140, format: customerField('lineName') },
-  { prop: 'venueName', label: '場地', minWidth: 130, showOverflowTooltip: true },
-  { prop: 'attendeeCount', label: '人數', width: 82, align: 'center', format: (value) => `${value || 0} 人` },
-  { prop: 'status', label: '狀態', width: 110, slot: 'status' },
-  { prop: 'finalTotal', label: '總額', width: 125, align: 'right', format: formatTwd },
-  { prop: 'paymentDeadline', label: '付款期限', width: 130, slot: 'payment-deadline' },
+  { prop: 'date', label: '日期', minWidth: 100 },
+  { prop: 'slotLabel', label: '場次', minWidth: 56, format: (_, row) => getSlot(row.slotId).label },
+  { prop: 'slotTime', label: '時間', minWidth: 100, format: (_, row) => getSlot(row.slotId).time },
+  { prop: 'customer.name', label: '姓名', minWidth: 88, format: customerField('name') },
+  { prop: 'customer.phone', label: '電話', minWidth: 106, format: customerField('phone') },
+  { prop: 'attendeeCount', label: '人數', minWidth: 64, align: 'center', format: (value) => `${value || 0} 人` },
+  { prop: 'status', label: '狀態', minWidth: 84, slot: 'status' },
+  { prop: 'finalTotal', label: '總額', minWidth: 94, align: 'right', format: formatTwd },
+  { prop: 'paymentDeadline', label: '付款期限', minWidth: 100, slot: 'payment-deadline' },
 ]
 
 onMounted(async () => {
@@ -94,9 +92,13 @@ async function save(payload) {
       :columns="columns"
       :search="searchFields"
       :loading="operations.loading"
-      :edit="edit"
+      :action-width="144"
       empty-text="沒有符合條件的訂單。"
     >
+      <template #actions="{ row }">
+        <el-button type="primary" link @click="edit(row)">編輯</el-button>
+        <BookingRemoval :booking="row" />
+      </template>
       <template #status="{ row }"><StatusBadge :status="row.status" /></template>
       <template #payment-deadline="{ row }"><span :class="{ 'payment-overdue': isPaymentOverdue(row) }">{{ row.paymentDeadline || '—' }}<small v-if="isPaymentOverdue(row)">已逾期</small></span></template>
     </DynamicTable>
@@ -119,6 +121,9 @@ async function save(payload) {
 </template>
 
 <style scoped>
+@media (max-width: 1439px) {
+  .table-page :deep(.dynamic-table-card .el-table .cell) { padding-inline: 7px; }
+}
 .page-error { color: var(--danger); }
 .payment-overdue { color: var(--danger); }
 .payment-overdue small { display: block; }

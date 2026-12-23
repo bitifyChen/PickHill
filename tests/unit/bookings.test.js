@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { listOccupancies, saveBooking } from '@/services/dataService'
+import { deleteAddOn, deleteVoidedBooking, listBookings, listCatalog, listOccupancies, saveBooking, saveCatalogItem } from '@/services/dataService'
+import { publicSlotState } from '@/domain/publicCalendar'
+import { transferMessage } from '@/domain/bookingPayments'
+import { Timestamp } from 'firebase/firestore'
 import { resetDemoData } from '@/services/demoData'
 import { USER_ROLES } from '@/domain/constants'
 
@@ -30,8 +33,54 @@ const baseBooking = {
   statusHistory: [],
 }
 
+describe('客服匯款說明', () => {
+  const bank = { bankName: '測試銀行', branchName: '測試分行', bankCode: '007', accountNumber: '000-001', accountName: '測試戶' }
+  const createdAt = '2026-12-25T16:05:00Z'
+
+  it('依台北日期計算，間隔六天用 24 小時版', () => {
+    const text = transferMessage({ createdAt, date: '2027-01-01' }, bank)
+    expect(text).toContain('訂單成立後 24 小時內 完成匯款')
+    expect(text).toContain('銀行名稱：測試銀行 測試分行\n銀行代碼：007\n匯款帳號：000-001\n帳戶名稱：測試戶')
+  })
+
+  it.each(['2027-01-02', '2027-01-15'])('活動日 %s 採成立日加七天', date => {
+    const text = transferMessage({ createdAt: Timestamp.fromDate(new Date(createdAt)), date }, bank)
+    expect(text).toContain('訂單成立後 7 日內（2027/01/02） 完成匯款')
+  })
+})
+
 describe('示範模式的場次鎖', () => {
   beforeEach(resetDemoData)
+
+  it('刪除附加項目保留舊訂單快照，舊畫面不能將已刪除的項目存回', async () => {
+    const item = (await listCatalog('addOns')).find(entry => entry.id === 'afternoon-tea')
+    const order = await saveBooking({ ...baseBooking, addOns: [{ ...item, subtotal: 1520 }],
+      calculatedSubtotal: 5270, finalTotal: 5270 }, actor, USER_ROLES.ADMIN)
+    await expect(deleteAddOn(item, USER_ROLES.STAFF)).rejects.toThrow('管理員')
+    await deleteAddOn(item, USER_ROLES.ADMIN)
+    expect(await listCatalog('addOns')).not.toContainEqual(item)
+    expect(await listBookings()).toEqual([order])
+    await expect(saveCatalogItem('addOns', item, actor)).rejects.toThrow('已被刪除')
+  })
+
+  it('未確認即劃線，只有管理員能刪除已作廢的訂單且不影響新訂單', async () => {
+    const first = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
+    expect(publicSlotState((await listOccupancies())[0])).toBe('booked')
+    await expect(deleteVoidedBooking(first, USER_ROLES.ADMIN)).rejects.toThrow('已作廢')
+    const voided = await saveBooking({ ...first, status: 'void' }, actor, USER_ROLES.STAFF)
+    await expect(deleteVoidedBooking(voided, USER_ROLES.STAFF)).rejects.toThrow('管理員')
+    const replacement = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
+    await deleteVoidedBooking(voided, USER_ROLES.ADMIN)
+    expect(await listBookings()).toEqual([replacement])
+    expect(await listOccupancies()).toEqual([expect.objectContaining({ bookingId: replacement.id })])
+  })
+
+  it('已恢復的訂單不能透過過期畫面刪除', async () => {
+    const first = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
+    const voided = await saveBooking({ ...first, status: 'void' }, actor, USER_ROLES.ADMIN)
+    await saveBooking({ ...voided, status: 'unconfirmed', statusChangeReason: '恢復訂單' }, actor, USER_ROLES.ADMIN)
+    await expect(deleteVoidedBooking(voided, USER_ROLES.ADMIN)).rejects.toThrow('已變更')
+  })
 
   it('同一場次只有第一筆預約成功', async () => {
     await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)

@@ -1,9 +1,12 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { PhDownloadSimple as Download, PhX as X, PhWarningCircle as WarningCircle } from '@phosphor-icons/vue'
+import { PhCopy as Copy, PhDownloadSimple as Download, PhX as X, PhWarningCircle as WarningCircle } from '@phosphor-icons/vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { bookingPayment } from '@/config/bookingPayment'
 import { BOOKING_STATUSES, SLOTS, canTransitionStatus, getAllowedStatuses, getBookingStatusCssVars, getSlot, USER_ROLES } from '@/domain/constants'
 import { calculateOrderPricing, calculateVenuePrice, formatTwd, getBookedVenuePrice, getOrderAdjustment } from '@/domain/pricing'
-import { paymentRecordErrors, todayInTaipei } from '@/domain/bookingPayments'
+import { paymentRecordErrors, todayInTaipei, transferMessage } from '@/domain/bookingPayments'
+import BookingRemoval from './BookingRemoval.vue'
 
 const props = defineProps({
   open: Boolean,
@@ -19,7 +22,7 @@ const props = defineProps({
   savedMessage: { type: String, default: '' },
   allowSlotActions: Boolean,
 })
-const emit = defineEmits(['close', 'save', 'slot-actions'])
+const emit = defineEmits(['close', 'save', 'slot-actions', 'removed'])
 
 const emptyCustomer = () => ({ name: '', phone: '', email: '', lineName: '' })
 const form = reactive({
@@ -180,6 +183,42 @@ function openSlotActions(event) {
   if (allowExit()) emit('slot-actions', event)
 }
 
+async function copyInstructions() {
+  let text
+  try {
+    text = transferMessage(props.booking, bookingPayment)
+  } catch (error) {
+    ElMessage.error(error.message)
+    return
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      // 內網 HTTP 無法使用 Clipboard API。
+      const field = document.createElement('textarea')
+      field.value = text
+      field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px'
+      field.readOnly = true
+      const previous = document.activeElement
+      document.body.append(field)
+      try {
+        field.select()
+        field.setSelectionRange(0, text.length)
+        if (!document.execCommand('copy')) throw new Error()
+      } finally {
+        field.remove()
+        previous?.focus({ preventScroll: true })
+      }
+    }
+    ElMessage.success('已複製匯款說明')
+  } catch {
+    ElMessageBox.alert(text, '無法自動複製，請選取文字複製', {
+      customClass: 'transfer-message', confirmButtonText: '關閉',
+    }).catch(() => {})
+  }
+}
+
 async function downloadPdf() {
   const savedBooking = props.booking
   if (!savedBooking?.id || downloading.value || props.saving || dirty.value) return
@@ -336,7 +375,7 @@ async function submit() {
             <p v-if="downloadError" class="error-text" role="alert">{{ downloadError }}</p>
             <p v-if="saveError" class="error-text" role="alert">{{ saveError }}</p>
             <p v-else-if="touched.submitted && (invalid || pricingError || isFieldInvalid('statusChangeReason') || paymentError)" class="error-text" role="alert">{{ invalid ? '請填寫標示的必填欄位。' : pricingError || paymentError || '例外狀態變更必須填寫原因。' }}</p>
-            <p v-else-if="dirty && booking?.id" class="drawer-feedback">有未儲存的變更，儲存後即可下載最新的 PDF。</p>
+            <p v-else-if="dirty && booking?.id" class="drawer-feedback">請先儲存變更，再下載 PDF 或複製說明。</p>
             <p v-else-if="savedMessage" class="drawer-feedback saved" role="status">{{ savedMessage }}</p>
             <div class="drawer-toolbar">
               <div class="drawer-total" aria-live="polite">
@@ -344,8 +383,12 @@ async function submit() {
                 <strong>{{ formatTwd(pricing.finalTotal) }}</strong>
               </div>
               <div class="drawer-buttons">
+                <BookingRemoval v-if="booking?.id" :booking="booking" :disabled="saving || downloading || dirty" @done="emit('close'); emit('removed')" />
                 <button v-if="booking?.id" class="button-secondary" type="button" :disabled="saving || downloading || dirty" @click="downloadPdf">
                   <Download :size="17" aria-hidden="true" />{{ downloading ? '產生中' : '下載 PDF' }}
+                </button>
+                <button v-if="booking?.id && booking.status !== 'void'" class="button-secondary" type="button" :disabled="saving || dirty" @click="copyInstructions">
+                  <Copy :size="17" aria-hidden="true" />複製說明
                 </button>
                 <button class="button-secondary" type="button" :disabled="saving" @click="close">{{ booking?.id && !dirty ? '關閉' : '取消' }}</button>
                 <button class="button-primary" type="submit" form="booking-form" :disabled="saving">{{ saving ? '儲存中' : '儲存訂單' }}</button>
@@ -410,6 +453,8 @@ async function submit() {
 .drawer-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .drawer-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .drawer-buttons button { white-space: nowrap; }
+:global(.transfer-message .el-message-box__message p) { white-space: pre-wrap; user-select: text; max-height: 60vh; overflow-y: auto; }
+.drawer-buttons .button-secondary { padding-inline: 12px; }
 .drawer-total { display: grid; min-width: 0; gap: 2px; }
 .drawer-total span { color: var(--text-soft); font-size: .72rem; }
 .drawer-total strong { color: var(--text); font-size: 1.18rem; font-weight: 800; font-variant-numeric: tabular-nums; }
