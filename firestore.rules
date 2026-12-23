@@ -249,7 +249,7 @@ service cloud.firestore {
         request.resource.data.active is bool &&
         request.resource.data.sortOrder is int &&
         validAudit(request.resource.data);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /calendarOverrides/{dateId} {
@@ -284,8 +284,20 @@ service cloud.firestore {
         )) &&
         (occupancyId(resource.data) == occupancyId(request.resource.data) || !bookingHoldsSlotAfter(resource.data, bookingId)) &&
         validBookingOccupancyAfter(request.resource.data, bookingId);
-      allow delete: if isAdmin() && resource.data.status == 'void' &&
-        !bookingHoldsSlotAfter(resource.data, bookingId);
+      allow delete: if isAdmin() && canDeleteBooking(resource.data, bookingId);
+    }
+
+    function canDeleteBooking(data, bookingId) {
+      let path = /databases/$(database)/documents/occupancies/$(occupancyId(data));
+      return data.status == 'void' ? !bookingHoldsSlotAfter(data, bookingId) :
+        get(path).data.kind == 'booking' && get(path).data.bookingId == bookingId && !existsAfter(path);
+    }
+
+    function bookingReleasedSlot(entry) {
+      let path = /databases/$(database)/documents/bookings/$(entry.bookingId);
+      return existsAfter(path)
+        ? getAfter(path).data.status == 'void' || occupancyId(getAfter(path).data) != occupancyId(entry)
+        : isAdmin() && occupancyId(get(path).data) == occupancyId(entry);
     }
 
     function calendarState(entry) {
@@ -324,15 +336,8 @@ service cloud.firestore {
         (isAdmin() && (validClosure(request.resource.data) || validPlaceholder(request.resource.data)))
       );
       allow delete: if (resource.data.venueId != 'forest-court' || calendarMatches(slotKey, 'hidden')) &&
-        ((isAdmin() && resource.data.kind in ['closure', 'placeholder']) || (
-        isStaff() && resource.data.kind == 'booking' &&
-        (
-          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.status == 'void' ||
-          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.venueId != resource.data.venueId ||
-          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.date != resource.data.date ||
-          getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.slotId != resource.data.slotId
-        )
-      ));
+        ((isAdmin() && resource.data.kind in ['closure', 'placeholder']) ||
+          (isStaff() && resource.data.kind == 'booking' && bookingReleasedSlot(resource.data)));
     }
 
     match /{document=**} {

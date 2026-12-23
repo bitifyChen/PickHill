@@ -55,7 +55,12 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
       - name: Verify public files
-        run: test ! -e dist/prepare-image
+        run: |
+          test ! -e dist/prepare-image
+          if grep -rEl --include='*.js' --include='*.html' 'pickleball-demo-|@demo\.local|以管理員進入|本機示範模式|示範銀行' dist; then
+            echo '正式版含有示範登入或資料，停止部署。'
+            exit 1
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

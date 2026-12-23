@@ -8,7 +8,7 @@ import { useOperationsStore } from '@/stores/operations'
 import { useAuthStore } from '@/stores/auth'
 import { BOOKING_STATUSES, getSlot } from '@/domain/constants'
 import { formatTwd } from '@/domain/pricing'
-import { isPaymentOverdue } from '@/domain/bookingPayments'
+import { formatBookingCreatedAt, isPaymentOverdue } from '@/domain/bookingPayments'
 
 const operations = useOperationsStore()
 const auth = useAuthStore()
@@ -44,7 +44,7 @@ const searchFields = computed(() => [
 
 const customerField = (field) => (_, row) => row.customer?.[field] || '—'
 const columns = [
-  { prop: 'date', label: '日期', minWidth: 100 },
+  { prop: 'date', label: '活動日期', minWidth: 100 },
   { prop: 'slotLabel', label: '場次', minWidth: 56, format: (_, row) => getSlot(row.slotId).label },
   { prop: 'slotTime', label: '時間', minWidth: 100, format: (_, row) => getSlot(row.slotId).time },
   { prop: 'customer.name', label: '姓名', minWidth: 88, format: customerField('name') },
@@ -52,7 +52,8 @@ const columns = [
   { prop: 'attendeeCount', label: '人數', minWidth: 64, align: 'center', format: (value) => `${value || 0} 人` },
   { prop: 'status', label: '狀態', minWidth: 84, slot: 'status' },
   { prop: 'finalTotal', label: '總額', minWidth: 94, align: 'right', format: formatTwd },
-  { prop: 'paymentDeadline', label: '付款期限', minWidth: 100, slot: 'payment-deadline' },
+  { prop: 'createdAt', label: '訂單建立時間', minWidth: 148, format: formatBookingCreatedAt },
+  { prop: 'paymentDeadline', label: '付款期限', minWidth: 158, slot: 'payment-deadline' },
 ]
 
 onMounted(async () => {
@@ -92,15 +93,22 @@ async function save(payload) {
       :columns="columns"
       :search="searchFields"
       :loading="operations.loading"
-      :action-width="144"
+      :action-width="116"
       empty-text="沒有符合條件的訂單。"
     >
       <template #actions="{ row }">
-        <el-button type="primary" link @click="edit(row)">編輯</el-button>
-        <BookingRemoval :booking="row" />
+        <div class="order-actions">
+          <el-button type="primary" link @click="edit(row)">編輯</el-button>
+          <BookingRemoval :booking="row" placement="list" />
+        </div>
       </template>
       <template #status="{ row }"><StatusBadge :status="row.status" /></template>
-      <template #payment-deadline="{ row }"><span :class="{ 'payment-overdue': isPaymentOverdue(row) }">{{ row.paymentDeadline || '—' }}<small v-if="isPaymentOverdue(row)">已逾期</small></span></template>
+      <template #payment-deadline="{ row }">
+        <span class="payment-deadline">
+          <span>{{ row.paymentDeadline || '—' }}</span>
+          <StatusBadge v-if="isPaymentOverdue(row)" class="payment-overdue" type="danger">已逾期</StatusBadge>
+        </span>
+      </template>
     </DynamicTable>
 
     <BookingDrawer
@@ -121,10 +129,10 @@ async function save(payload) {
 </template>
 
 <style scoped>
-@media (max-width: 1439px) {
-  .table-page :deep(.dynamic-table-card .el-table .cell) { padding-inline: 7px; }
-}
+.table-page :deep(.dynamic-table-card .el-table .cell) { padding-inline: 8px; }
+.order-actions { display: flex; align-items: center; justify-content: center; gap: 12px; white-space: nowrap; }
+.order-actions :deep(.el-button) { margin: 0; padding-inline: 0; }
 .page-error { color: var(--danger); }
-.payment-overdue { color: var(--danger); }
-.payment-overdue small { display: block; }
+.payment-deadline { display: inline-flex; align-items: center; gap: 5px; vertical-align: top; }
+.payment-deadline .payment-overdue { height: 14px; padding-inline: 4px; font-size: 10px; line-height: 1; }
 </style>

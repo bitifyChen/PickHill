@@ -1,4 +1,5 @@
 <script setup>
+import StatusBadge from '@/components/admin/StatusBadge.vue'
 import { onMounted, ref } from 'vue'
 import { PhPlus as Plus } from '@phosphor-icons/vue'
 import BaseModal from '@/components/admin/BaseModal.vue'
@@ -18,7 +19,7 @@ const pageError = ref('')
 const formError = ref('')
 const message = ref('')
 const columns = [
-  { prop: 'email', label: 'Google 帳號', minWidth: 250, showOverflowTooltip: true },
+  { prop: 'email', label: 'Google 帳號', minWidth: 250 },
   { prop: 'role', label: '角色', width: 130, format: (value, row) => row.owner ? '專案擁有者' : value === USER_ROLES.ADMIN ? '管理員' : '工作人員' },
   { prop: 'active', label: '狀態', width: 100, slot: 'active' },
 ]
@@ -89,11 +90,11 @@ async function toggleMember(member) {
         <button type="button" class="button-primary" :disabled="saving" @click="beginAdd"><Plus :size="18" /> 新增成員</button>
       </template>
       <template #active="{ row }">
-        <span :class="['member-state', { active: row.active }]">{{ row.active ? '已啟用' : '已停用' }}</span>
+        <StatusBadge :color="row.active ? '#047857' : '#64748b'">{{ row.active ? '已啟用' : '已停用' }}</StatusBadge>
       </template>
       <template #actions="{ row }">
         <span v-if="row.owner" class="owner-label">由專案保護</span>
-        <el-button v-else link :type="row.active ? 'danger' : 'primary'" :disabled="saving" @click="toggleMember(row)">{{ row.active ? '停用' : '恢復權限' }}</el-button>
+        <el-button v-else link :type="row.active ? 'warning' : 'primary'" :disabled="saving" @click="toggleMember(row)">{{ row.active ? '停用' : '恢復權限' }}</el-button>
       </template>
     </DynamicTable>
 
@@ -121,7 +122,5 @@ async function toggleMember(member) {
 .member-form { display: grid; gap: 16px; }
 .member-form p, .member-feedback { margin: 0; }
 .member-feedback { padding: 0 0 12px; color: #047857; }
-.member-state { display: inline-block; border-radius: 6px; padding: 2px 8px; background: var(--surface-soft); color: var(--text-soft); }
-.member-state.active { background: #ecfdf5; color: #047857; }
 .owner-label { color: var(--text-soft); font-size: .76rem; }
 </style>

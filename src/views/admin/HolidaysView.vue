@@ -1,4 +1,5 @@
 <script setup>
+import StatusBadge from '@/components/admin/StatusBadge.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   addMonths,
@@ -168,8 +169,8 @@ async function removeOverride() {
         <strong>{{ meta.hasOfficialData ? meta.sourceName : '目前使用週末備援資料' }}</strong>
         <p>{{ meta.hasOfficialData ? `最後同步：${meta.syncedAt || '未提供'}` : '執行 npm run holidays:sync 後會載入官方工作日與假日。' }}</p>
       </div>
-      <el-tag v-if="meta.hasOfficialData" type="success" effect="light">涵蓋 {{ meta.years.join('、') }} 年</el-tag>
-      <el-tag v-else type="warning" effect="light">同步待處理</el-tag>
+      <StatusBadge v-if="meta.hasOfficialData" type="success">涵蓋 {{ meta.years.join('、') }} 年</StatusBadge>
+      <StatusBadge v-else type="warning">同步待處理</StatusBadge>
     </section>
 
     <section class="calendar-toolbar">
@@ -240,7 +241,7 @@ async function removeOverride() {
         <template v-else>
           <div class="panel-heading">
             <div><span class="eyebrow">SELECTED DATE</span><h2>{{ selectedDateTitle }}</h2></div>
-            <el-tag :type="selectedPriceLabel === '假日價' ? 'warning' : 'info'" effect="light">{{ selectedPriceLabel }}</el-tag>
+            <StatusBadge :type="selectedPriceLabel === '假日價' ? 'warning' : 'info'">{{ selectedPriceLabel }}</StatusBadge>
           </div>
           <dl class="date-details">
             <div><dt>價格來源</dt><dd>{{ selectedSourceLabel }}</dd></div>
@@ -250,7 +251,7 @@ async function removeOverride() {
           <div class="panel-actions">
             <template v-if="selectedOverride">
               <el-button type="primary" @click="editOverride">編輯設定</el-button>
-              <el-button type="danger" plain :icon="Trash" @click="removeOverride">移除覆寫</el-button>
+              <el-button type="danger" :icon="Trash" @click="removeOverride">移除覆寫</el-button>
             </template>
             <el-button v-else type="primary" :icon="Plus" @click="startCreate">新增日期覆寫</el-button>
           </div>
@@ -311,6 +312,7 @@ async function removeOverride() {
 .date-details dd { margin: 0; overflow-wrap: anywhere; color: var(--text); font-size: .85rem; font-weight: 650; line-height: 1.55; }
 .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid #edf1f5; padding-top: 15px; }
 .panel-actions :deep(.el-button) { margin: 0; }
+.panel-actions :deep(.el-button:not(:only-child)) { flex: 1 1 0; padding-inline: 6px; }
 .panel-note { margin: 13px 0 0; color: var(--text-soft); font-size: .72rem; line-height: 1.55; }
 .selected-date { display: grid; gap: 4px; margin-top: 20px; border-radius: 10px; padding: 11px 12px; background: #f8fafc; }
 .selected-date span { color: var(--text-soft); font-size: .7rem; }

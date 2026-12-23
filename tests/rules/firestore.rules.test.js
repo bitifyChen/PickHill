@@ -107,7 +107,7 @@ describe('身份與角色', () => {
     await assertSucceeds(getDocs(collection(googleContext('second-user'), 'bookings')))
   })
 
-  it('僅管理員可以刪除附加項目，場地和器材仍禁止刪除', async () => {
+  it('僅管理員可以刪除附加項目與器材，場地仍禁止刪除', async () => {
     const admin = googleContext('admin-1')
     const path = 'addOns/test'
     await setDoc(doc(admin, path), { name: '測試餐點', active: true, pricingMode: 'fixed', billingUnit: 'perPerson',
@@ -115,7 +115,13 @@ describe('身份與角色', () => {
     await assertFails(deleteDoc(doc(testEnv.unauthenticatedContext().firestore(), path)))
     await assertFails(deleteDoc(doc(googleContext('staff-1'), path)))
     await assertSucceeds(deleteDoc(doc(admin, path)))
-    await assertFails(deleteDoc(doc(admin, 'equipment/test')))
+    const equipment = 'equipment/test'
+    await assertSucceeds(setDoc(doc(admin, equipment), { name: '測試器材', active: true, pricingMode: 'fixed',
+      unitPrice: 50, chargeLabel: '支', sortOrder: 1, createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+      createdBy: 'admin-1', updatedBy: 'admin-1' }))
+    await assertFails(deleteDoc(doc(testEnv.unauthenticatedContext().firestore(), equipment)))
+    await assertFails(deleteDoc(doc(googleContext('staff-1'), equipment)))
+    await assertSucceeds(deleteDoc(doc(admin, equipment)))
     await assertFails(deleteDoc(doc(admin, 'venues/test')))
   })
 
@@ -228,6 +234,29 @@ describe('訂單與 occupancy', () => {
     await assertFails(deleteDoc(doc(owner, 'publicCalendar', slotId)))
     await assertFails(updateDoc(doc(owner, 'bookings/order-2'), { venueCalculatedPrice: 3000, updatedBy: 'admin-1', updatedAt: Timestamp.now() }))
     await assertFails(updateDoc(doc(owner, 'occupancies', slotId), { status: 'confirmed' }))
+  })
+
+  it('只有管理員能一次刪除有效訂單、占用與公開標記', async () => {
+    const admin = googleContext('admin-1')
+    const order = booking('unpaid', 'admin-1')
+    const batch = writeBatch(admin)
+    batch.set(doc(admin, 'bookings/direct'), order)
+    batch.set(doc(admin, 'publicCalendar', slotId), { state: 'booked' })
+    batch.set(doc(admin, 'occupancies', slotId), {
+      kind: 'booking', bookingId: 'direct', venueId: order.venueId, date: order.date,
+      slotId: order.slotId, status: order.status, createdBy: order.createdBy, createdAt: order.createdAt,
+    })
+    await assertSucceeds(batch.commit())
+    function remove(db, clearMarker = true) {
+      const changes = writeBatch(db)
+      changes.delete(doc(db, 'bookings/direct'))
+      changes.delete(doc(db, 'occupancies', slotId))
+      if (clearMarker) changes.delete(doc(db, 'publicCalendar', slotId))
+      return changes.commit()
+    }
+    await assertFails(remove(googleContext('staff-1')))
+    await assertFails(remove(admin, false))
+    await assertSucceeds(remove(admin))
   })
 
   it('可編輯已作廢訂單並保留其他訂單占用，可登錄付款及保留原優惠', async () => {

@@ -6,7 +6,9 @@ import { faGoogle } from '@fortawesome/free-brands-svg-icons'
 import { useAuthStore } from '@/stores/auth'
 import { siteConfig } from '@/config/site'
 import { USER_ROLES } from '@/domain/constants'
+import { firebaseReady } from '@/lib/firebase'
 
+const localLogin = !firebaseReady
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
@@ -48,7 +50,7 @@ async function demo(role) {
         <div class="mobile-brand"><span class="brand-mark" aria-hidden="true">PH</span><strong>{{ siteConfig.name }} {{ siteConfig.englishName }}</strong></div>
         <header><p>歡迎回來</p><h2>登入管理工作台</h2><span>請使用已獲授權的 Google 帳號。</span></header>
 
-        <div v-if="!auth.isDemo" class="google-login">
+        <div v-if="!localLogin" class="google-login">
           <button class="login-submit" type="button" :disabled="auth.loading" @click="submit"><FontAwesomeIcon :icon="faGoogle" aria-hidden="true" />{{ auth.loading ? '驗證帳號中' : '使用 Google 登入' }}<ArrowRight :size="18" /></button>
           <p v-if="auth.error" class="error-text" role="alert">{{ auth.error }}</p>
         </div>

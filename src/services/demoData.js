@@ -27,6 +27,7 @@ const seed = {
 }
 
 export function readDemoData() {
+  if (import.meta.env.MODE === 'production') throw new Error('正式站僅支援 Firebase。')
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY))
     return saved ? { ...structuredClone(seed), ...saved } : structuredClone(seed)
@@ -36,6 +37,7 @@ export function readDemoData() {
 }
 
 export function writeDemoData(data) {
+  if (import.meta.env.MODE === 'production') throw new Error('正式站僅支援 Firebase。')
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
 }
 

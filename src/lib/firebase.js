@@ -11,8 +11,11 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 
-const testMode = ['test', 'e2e'].includes(import.meta.env.MODE)
-export const firebaseReady = !testMode && Boolean(firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId)
+const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId)
+const production = import.meta.env.MODE === 'production'
+if (production && !configured) throw new Error('正式站缺少 Firebase 設定。')
+
+export const firebaseReady = production || (configured && !['test', 'e2e'].includes(import.meta.env.MODE))
 
 let auth = null
 let db = null

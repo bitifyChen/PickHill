@@ -2,6 +2,17 @@ import { addDays, format, parseISO } from 'date-fns'
 
 const taipeiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' })
 
+const taipeiTime = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+})
+
+export function formatBookingCreatedAt(value) {
+  if (value == null) return '—'
+  const created = value.toDate?.() ?? new Date(value)
+  if (!Number.isFinite(created.getTime())) return '—'
+  return `${taipeiDate.format(created)} ${taipeiTime.format(created)}`
+}
+
 export function transferMessage({ createdAt, date }, { bankName, branchName, bankCode, accountNumber, accountName }) {
   const created = createdAt?.toDate?.() ?? new Date(createdAt)
   if (!createdAt || !Number.isFinite(created.getTime()) || !isBookingDate(date)) {

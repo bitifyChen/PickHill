@@ -35,7 +35,6 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => Boolean(user.value && profile.value?.active))
   const isAdmin = computed(() => profile.value?.role === USER_ROLES.ADMIN)
   const canManageMembers = computed(() => isAdmin.value && profile.value?.owner === true)
-  const isDemo = computed(() => !firebaseReady)
 
   function initialize() {
     if (initialized.value) return Promise.resolve()
@@ -153,10 +152,9 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     isAdmin,
     canManageMembers,
-    isDemo,
     initialize,
     loginWithGoogle,
-    loginDemo,
+    ...(!firebaseReady && { loginDemo }),
     logout,
   }
 })

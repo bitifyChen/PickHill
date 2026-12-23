@@ -23,6 +23,7 @@
 
 .admin-shell .el-button--danger:not(.is-link, .is-plain),
 .drawer-backdrop .el-button--danger,
+.modal-backdrop .el-button--danger,
 .el-message-box .el-button--danger {
   --el-button-bg-color: #c52a2a;
   --el-button-border-color: #c52a2a;

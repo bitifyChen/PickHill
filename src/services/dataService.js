@@ -53,7 +53,9 @@ function makeId(prefix) {
 }
 
 function actorId(actor) {
-  return actor?.uid || actor?.id || 'demo-admin'
+  const id = actor?.uid || actor?.id
+  if (!id) throw new Error('請重新登入後再操作。')
+  return id
 }
 
 function serializeDoc(snapshot) {
@@ -70,12 +72,14 @@ export async function listCatalog(kind) {
   return snapshot.docs.map(serializeDoc)
 }
 
+const removableCatalogs = ['addOns', 'equipment']
+
 export async function saveCatalogItem(kind, item, actor) {
   const id = item.id || makeId(kind.slice(0, -1) || 'item')
   if (!firebaseReady) {
     const data = readDemoData()
     const index = data[kind].findIndex((entry) => entry.id === id)
-    if (kind === 'addOns' && item.id && index < 0) throw new Error('此附加項目已被刪除。')
+    if (removableCatalogs.includes(kind) && item.id && index < 0) throw new Error('此項目已被刪除。')
     const timestamp = nowIso()
     const next = {
       ...item,
@@ -101,26 +105,27 @@ export async function saveCatalogItem(kind, item, actor) {
   }
   delete payload.id
   const ref = doc(db, kind, id)
-  if (kind === 'addOns' && item.id) await updateDoc(ref, payload)
+  if (removableCatalogs.includes(kind) && item.id) await updateDoc(ref, payload)
   else await setDoc(ref, payload, { merge: true })
   return { id, ...payload }
 }
 
-export async function deleteAddOn(item, role) {
-  if (role !== USER_ROLES.ADMIN || !item?.id) throw new Error('只有管理員可以刪除附加項目。')
+export async function deleteCatalogItem(kind, item, role) {
+  if (!removableCatalogs.includes(kind)) throw new Error('此類項目不支援刪除。')
+  if (role !== USER_ROLES.ADMIN || !item?.id) throw new Error('只有管理員可以刪除此項目。')
   function checkCurrent(current) {
     if (!current || current.updatedAt?.valueOf() !== item.updatedAt?.valueOf()) {
-      throw new Error('此附加項目已變更或已刪除，請重新整理後再試。')
+      throw new Error('此項目已變更或已刪除，請重新整理後再試。')
     }
   }
   if (!firebaseReady) {
     const data = readDemoData()
-    checkCurrent(data.addOns.find(entry => entry.id === item.id))
-    data.addOns = data.addOns.filter(entry => entry.id !== item.id)
+    checkCurrent(data[kind].find(entry => entry.id === item.id))
+    data[kind] = data[kind].filter(entry => entry.id !== item.id)
     writeDemoData(data)
     return
   }
-  const ref = doc(db, 'addOns', item.id)
+  const ref = doc(db, kind, item.id)
   await runTransaction(db, async transaction => {
     checkCurrent((await transaction.get(ref)).data())
     transaction.delete(ref)
@@ -322,26 +327,39 @@ export async function saveBooking(booking, actor, role = USER_ROLES.STAFF) {
   })
 }
 
-export async function deleteVoidedBooking(booking, role) {
-  if (role !== USER_ROLES.ADMIN || !booking?.id || booking.status !== 'void') {
-    throw new Error('只有管理員可以刪除已作廢的訂單。')
-  }
+export async function deleteBooking(booking, role) {
+  if (role !== USER_ROLES.ADMIN || !booking?.id) throw new Error('只有管理員可以刪除訂單。')
   function checkCurrent(current) {
-    if (current?.status !== 'void' || !booking.updatedAt ||
+    if (!current || current.status !== booking.status || !booking.updatedAt ||
       current.updatedAt?.valueOf() !== booking.updatedAt.valueOf()) {
       throw new Error('訂單已變更或已刪除，請重新整理後再試。')
     }
+    return current.status === 'void' ? null : occupancyKey(current.venueId, current.date, current.slotId)
+  }
+  function checkSlot(entry) {
+    if (!holdsBooking(entry, booking.id)) throw new Error('場次與訂單不符，請重新整理後再試。')
   }
   if (!firebaseReady) {
     const data = readDemoData()
-    checkCurrent(data.bookings.find(item => item.id === booking.id))
+    const key = checkCurrent(data.bookings.find(item => item.id === booking.id))
+    if (key) {
+      checkSlot(data.occupancies.find(entry => entry.id === key))
+      data.occupancies = data.occupancies.filter(entry => entry.id !== key)
+    }
     data.bookings = data.bookings.filter(item => item.id !== booking.id)
     writeDemoData(data)
     return
   }
   const ref = doc(db, 'bookings', booking.id)
   await runTransaction(db, async transaction => {
-    checkCurrent((await transaction.get(ref)).data())
+    const current = (await transaction.get(ref)).data()
+    const key = checkCurrent(current)
+    if (key) {
+      const slot = doc(db, 'occupancies', key)
+      checkSlot((await transaction.get(slot)).data())
+      transaction.delete(slot)
+      syncPublicSlot(transaction, current, true)
+    }
     transaction.delete(ref)
   })
 }

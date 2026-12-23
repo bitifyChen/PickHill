@@ -273,7 +273,7 @@ async function removeClosure() {
       <div class="closure-summary"><strong>{{ closureForm.date }}</strong><span>{{ getSlot(closureForm.slotId).label }} {{ getSlot(closureForm.slotId).time }}</span></div>
       <div class="field"><label for="closure-reason">封鎖原因（選填）</label><el-input id="closure-reason" v-model="closureForm.reason" type="textarea" :rows="3" :readonly="Boolean(selectedClosure)" placeholder="可留空" /></div>
       <template #footer>
-        <button v-if="selectedClosure && auth.isAdmin" class="button-ghost danger" type="button" @click="removeClosure">解除封鎖</button>
+        <el-button v-if="selectedClosure && auth.isAdmin" type="danger" @click="removeClosure">解除封鎖</el-button>
         <button class="button-secondary" type="button" @click="closureOpen = false">取消</button>
         <button v-if="!selectedClosure" class="button-primary" type="button" :disabled="operations.loading" @click="saveClosure">確認封鎖</button>
       </template>
@@ -283,7 +283,7 @@ async function removeClosure() {
       <div class="closure-summary"><strong>{{ placeholderForm.date }}</strong><span>{{ getSlot(placeholderForm.slotId).label }} {{ getSlot(placeholderForm.slotId).time }}</span></div>
       <div class="field"><label for="placeholder-reason">備註（選填）</label><el-input id="placeholder-reason" v-model="placeholderForm.reason" type="textarea" :rows="3" :readonly="Boolean(selectedPlaceholder)" placeholder="例如：保留來客量" /></div>
       <template #footer>
-        <button v-if="selectedPlaceholder && auth.isAdmin" class="button-ghost danger" type="button" @click="removePlaceholder">移除假訂單</button>
+        <el-button v-if="selectedPlaceholder && auth.isAdmin" type="danger" @click="removePlaceholder">移除假訂單</el-button>
         <button class="button-secondary" type="button" @click="placeholderOpen = false">取消</button>
         <button v-if="!selectedPlaceholder" class="button-primary" type="button" :disabled="operations.loading" @click="savePlaceholder">建立假訂單</button>
       </template>
@@ -309,7 +309,6 @@ async function removeClosure() {
 .page-error { border: 1px solid #fecaca; border-radius: 12px; padding: 12px 14px; background: #fef2f2; color: var(--danger); }
 .closure-summary { display: grid; margin-bottom: 18px; border-radius: var(--radius-control); padding: 14px; background: var(--surface-soft); }
 .closure-summary span { color: var(--text-soft); }
-.danger { margin-right: auto; color: var(--danger); }
 .slot-context-menu { position: fixed; z-index: calc(var(--layer-modal) - 1); display: grid; width: 182px; overflow: hidden; border: 1px solid #dbe3ed; border-radius: 12px; padding: 6px; background: #fff; box-shadow: 0 18px 46px rgb(15 23 42 / .18); }
 .slot-context-menu button { min-height: 40px; border: 0; border-radius: 8px; padding: 0 12px; font-size: .84rem; font-weight: 700; text-align: left; }
 .slot-context-menu button:not(.booking-removal) { background: transparent; color: #334155; }

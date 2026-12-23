@@ -386,15 +386,17 @@ async function submit() {
                 <strong>{{ formatTwd(pricing.finalTotal) }}</strong>
               </div>
               <div class="drawer-buttons">
-                <BookingRemoval v-if="booking?.id" :booking="booking" :disabled="saving || downloading || dirty" @done="emit('close'); emit('removed')" />
                 <button v-if="booking?.id" class="button-secondary" type="button" :disabled="saving || downloading || dirty" @click="downloadPdf">
-                  <Download :size="17" aria-hidden="true" />{{ downloading ? '產生中' : '下載 PDF' }}
+                  <Download :size="15" aria-hidden="true" />{{ downloading ? '產生中' : '下載 PDF' }}
                 </button>
                 <button v-if="booking?.id && booking.status !== 'void'" class="button-secondary" type="button" :disabled="saving || dirty" @click="copyInstructions">
-                  <Copy :size="17" aria-hidden="true" />複製說明
+                  <Copy :size="15" aria-hidden="true" />複製說明
                 </button>
-                <button class="button-secondary" type="button" :disabled="saving" @click="close">{{ booking?.id && !dirty ? '關閉' : '取消' }}</button>
-                <button class="button-primary" type="submit" form="booking-form" :disabled="saving">{{ saving ? '儲存中' : '儲存訂單' }}</button>
+                <div class="drawer-commit">
+                  <BookingRemoval v-if="booking?.id" placement="drawer" :booking="booking" :disabled="saving || downloading || dirty" @done="emit('close'); emit('removed')" />
+                  <button v-else class="button-secondary" type="button" :disabled="saving" @click="close">取消</button>
+                  <button class="button-primary" type="submit" form="booking-form" :disabled="saving">{{ saving ? '儲存中' : booking?.id ? '儲存' : '儲存訂單' }}</button>
+                </div>
               </div>
             </div>
           </footer>
@@ -453,16 +455,27 @@ async function submit() {
 .drawer-actions .error-text { margin: 0 0 8px; }
 .drawer-feedback { margin: 0 0 8px; color: var(--text-soft); font-size: .78rem; }
 .drawer-feedback.saved { color: #047857; }
-.drawer-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.drawer-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.drawer-buttons button { white-space: nowrap; }
+.drawer-toolbar { display: flex; align-items: center; gap: 24px; }
+.drawer-buttons, .drawer-commit { display: flex; align-items: center; gap: 8px; }
+.drawer-buttons { flex: 1; }
+.drawer-commit { margin-inline-start: auto; }
+.drawer-buttons button {
+  min-height: 38px;
+  height: 38px;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: .83rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.drawer-commit > .booking-removal,
+.drawer-commit > .booking-removal + .button-primary { width: 64px; padding-inline: 0; }
 :global(.transfer-message .el-message-box__message p) { white-space: pre-wrap; user-select: text; max-height: 60vh; overflow-y: auto; }
-.drawer-buttons .button-secondary { padding-inline: 12px; }
 .drawer-total { display: grid; min-width: 0; gap: 2px; }
 .drawer-total span { color: var(--text-soft); font-size: .72rem; }
 .drawer-total strong { color: var(--text); font-size: 1.18rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.drawer-actions .button-primary { border-radius: 10px; background: #0f172a; box-shadow: 0 8px 18px rgb(15 23 42 / .15); }
-.drawer-actions .button-secondary, .drawer-actions .button-ghost { border-radius: 10px; }
+.drawer-actions .button-primary { background: #0f172a; box-shadow: 0 8px 18px rgb(15 23 42 / .15); }
 .drawer-enter-active, .drawer-leave-active { transition: opacity .2s ease; }
 .drawer-enter-active .booking-drawer, .drawer-leave-active .booking-drawer { transition: transform .28s cubic-bezier(.16,1,.3,1); }
 .drawer-enter-from, .drawer-leave-to { opacity: 0; }
@@ -473,7 +486,13 @@ async function submit() {
   .drawer-actions { padding-inline: 16px; }
   .drawer-toolbar { display: grid; gap: 8px; }
   .drawer-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .drawer-buttons button { flex: 1 0 auto; padding-inline: 10px; }
+  .drawer-buttons, .drawer-commit { gap: 6px; }
+}
+@media (max-width: 390px) {
+  .drawer-actions { padding-inline: 10px; }
+  .drawer-buttons button { padding-inline: 6px; font-size: .8rem; }
+  .drawer-commit > .booking-removal,
+  .drawer-commit > .booking-removal + .button-primary { width: 56px; }
+  .drawer-buttons svg { display: none; }
 }
 </style>
-

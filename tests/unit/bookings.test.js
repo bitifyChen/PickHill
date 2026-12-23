@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { deleteAddOn, deleteVoidedBooking, listBookings, listCatalog, listOccupancies, saveBooking, saveCatalogItem } from '@/services/dataService'
+import { deleteCatalogItem, deleteBooking, listBookings, listCatalog, listOccupancies, saveBooking, saveCatalogItem } from '@/services/dataService'
 import { publicSlotState } from '@/domain/publicCalendar'
-import { transferMessage } from '@/domain/bookingPayments'
+import { formatBookingCreatedAt, transferMessage } from '@/domain/bookingPayments'
 import { Timestamp } from 'firebase/firestore'
 import { resetDemoData } from '@/services/demoData'
 import { USER_ROLES } from '@/domain/constants'
@@ -49,6 +49,14 @@ describe('客服匯款說明', () => {
   })
 })
 
+it('訂單建立時間以台北時區顯示至分鐘，缺少時間時顯示破折號', () => {
+  const created = '2026-12-31T16:05:49Z'
+  expect(formatBookingCreatedAt(created)).toBe('2027-01-01 00:05')
+  expect(formatBookingCreatedAt(Timestamp.fromDate(new Date(created)))).toBe('2027-01-01 00:05')
+  expect(formatBookingCreatedAt(null)).toBe('—')
+  expect(formatBookingCreatedAt('')).toBe('—')
+})
+
 describe('示範模式的場次鎖', () => {
   beforeEach(resetDemoData)
 
@@ -56,30 +64,52 @@ describe('示範模式的場次鎖', () => {
     const item = (await listCatalog('addOns')).find(entry => entry.id === 'afternoon-tea')
     const order = await saveBooking({ ...baseBooking, addOns: [{ ...item, subtotal: 1520 }],
       calculatedSubtotal: 5270, finalTotal: 5270 }, actor, USER_ROLES.ADMIN)
-    await expect(deleteAddOn(item, USER_ROLES.STAFF)).rejects.toThrow('管理員')
-    await deleteAddOn(item, USER_ROLES.ADMIN)
+    await expect(deleteCatalogItem('addOns', item, USER_ROLES.STAFF)).rejects.toThrow('管理員')
+    await deleteCatalogItem('addOns', item, USER_ROLES.ADMIN)
     expect(await listCatalog('addOns')).not.toContainEqual(item)
     expect(await listBookings()).toEqual([order])
     await expect(saveCatalogItem('addOns', item, actor)).rejects.toThrow('已被刪除')
   })
 
+  it('刪除器材不影響訂單，拒絕非管理員、舊版本與場地刪除', async () => {
+    const [item] = await listCatalog('equipment')
+    const order = await saveBooking({ ...baseBooking, equipment: [{ ...item, quantity: 2, subtotal: 100 }],
+      calculatedSubtotal: 3850, finalTotal: 3850 }, actor, USER_ROLES.ADMIN)
+    await expect(deleteCatalogItem('venues', item, USER_ROLES.ADMIN)).rejects.toThrow('不支援')
+    await expect(deleteCatalogItem('equipment', item, USER_ROLES.STAFF)).rejects.toThrow('管理員')
+    const updated = await saveCatalogItem('equipment', { ...item, active: false }, actor)
+    await expect(deleteCatalogItem('equipment', item, USER_ROLES.ADMIN)).rejects.toThrow('已變更')
+    await deleteCatalogItem('equipment', updated, USER_ROLES.ADMIN)
+    expect((await listCatalog('equipment')).some(entry => entry.id === item.id)).toBe(false)
+    expect(await listBookings()).toEqual([order])
+    await expect(saveCatalogItem('equipment', updated, actor)).rejects.toThrow('已被刪除')
+  })
+
   it('未確認即劃線，只有管理員能刪除已作廢的訂單且不影響新訂單', async () => {
     const first = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
     expect(publicSlotState((await listOccupancies())[0])).toBe('booked')
-    await expect(deleteVoidedBooking(first, USER_ROLES.ADMIN)).rejects.toThrow('已作廢')
+    await expect(deleteBooking(first, USER_ROLES.STAFF)).rejects.toThrow('管理員')
     const voided = await saveBooking({ ...first, status: 'void' }, actor, USER_ROLES.STAFF)
-    await expect(deleteVoidedBooking(voided, USER_ROLES.STAFF)).rejects.toThrow('管理員')
+    await expect(deleteBooking(voided, USER_ROLES.STAFF)).rejects.toThrow('管理員')
     const replacement = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
-    await deleteVoidedBooking(voided, USER_ROLES.ADMIN)
+    await deleteBooking(voided, USER_ROLES.ADMIN)
     expect(await listBookings()).toEqual([replacement])
     expect(await listOccupancies()).toEqual([expect.objectContaining({ bookingId: replacement.id })])
+  })
+
+  it('管理員可直接刪除並重新預約同場次', async () => {
+    const first = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
+    await deleteBooking(first, USER_ROLES.ADMIN)
+    expect(await listBookings()).toEqual([])
+    expect(await listOccupancies()).toEqual([])
+    await expect(saveBooking(baseBooking, actor, USER_ROLES.ADMIN)).resolves.toMatchObject(baseBooking)
   })
 
   it('已恢復的訂單不能透過過期畫面刪除', async () => {
     const first = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
     const voided = await saveBooking({ ...first, status: 'void' }, actor, USER_ROLES.ADMIN)
     await saveBooking({ ...voided, status: 'unconfirmed', statusChangeReason: '恢復訂單' }, actor, USER_ROLES.ADMIN)
-    await expect(deleteVoidedBooking(voided, USER_ROLES.ADMIN)).rejects.toThrow('已變更')
+    await expect(deleteBooking(voided, USER_ROLES.ADMIN)).rejects.toThrow('已變更')
   })
 
   it('同一場次只有第一筆預約成功', async () => {

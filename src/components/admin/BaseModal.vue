@@ -44,6 +44,18 @@ onBeforeUnmount(() => {
 .modal-panel > footer { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--line); padding: 16px 20px; }
 .modal-panel :deep(.button-primary), .modal-panel :deep(.button-secondary), .modal-panel :deep(.button-ghost) { border-radius: 10px; }
 .modal-panel :deep(.button-primary) { background: #0f172a; box-shadow: 0 8px 18px rgb(15 23 42 / .15); }
+.modal-panel > footer:has(.el-button--danger) :deep(button) {
+  height: 38px;
+  min-height: 38px;
+  min-width: 64px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: .83rem;
+  font-weight: 700;
+}
+.modal-panel > footer:has(.el-button--danger) :deep(button:first-child) { margin-right: auto; }
+.modal-panel > footer :deep(.el-button--danger:first-child),
+.modal-panel > footer :deep(.el-button--danger + .button-secondary) { flex: 0 1 100px; }
 .modal-enter-active, .modal-leave-active { transition: opacity .18s ease; }
 .modal-enter-active .modal-panel, .modal-leave-active .modal-panel { transition: transform .22s cubic-bezier(.16,1,.3,1); }
 .modal-enter-from, .modal-leave-to { opacity: 0; }

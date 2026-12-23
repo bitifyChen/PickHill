@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import StatusBadge from './StatusBadge.vue'
 import {
   eachDayOfInterval,
   endOfMonth,
@@ -158,7 +159,7 @@ function openContextMenu(event, day, item) {
               popper-class="booking-calendar-popover"
             >
               <div v-if="item.entry.kind === 'closure'" class="popover-detail">
-                <div class="popover-heading"><strong>場次封鎖</strong><span class="closure-label"><LockSimple :size="14" /> 封鎖</span></div>
+                <div class="popover-heading"><strong>場次封鎖</strong><StatusBadge color="#64748b"><LockSimple :size="12" /> 封鎖</StatusBadge></div>
                 <dl>
                   <div><dt>日期</dt><dd>{{ format(day, 'yyyy/MM/dd') }}</dd></div>
                   <div><dt>時段</dt><dd>{{ item.slot.label }} {{ item.slot.time }}</dd></div>
@@ -166,7 +167,7 @@ function openContextMenu(event, day, item) {
                 </dl>
               </div>
               <div v-else-if="item.entry.kind === 'placeholder'" class="popover-detail">
-                <div class="popover-heading"><strong>假訂單</strong><span class="placeholder-label">占用場次</span></div>
+                <div class="popover-heading"><strong>假訂單</strong><StatusBadge color="#6d28d9">占用場次</StatusBadge></div>
                 <dl>
                   <div><dt>日期</dt><dd>{{ format(day, 'yyyy/MM/dd') }}</dd></div>
                   <div><dt>時段</dt><dd>{{ item.slot.label }} {{ item.slot.time }}</dd></div>
@@ -174,7 +175,7 @@ function openContextMenu(event, day, item) {
                 </dl>
               </div>
               <div v-else class="popover-detail">
-                <div class="popover-heading"><strong>{{ item.booking?.customer?.name || '預約資料' }}</strong><span class="status-label" :style="statusStyle(item)">{{ statusFor(item).label }}</span></div>
+                <div class="popover-heading"><strong>{{ item.booking?.customer?.name || '預約資料' }}</strong><StatusBadge :status="item.booking?.status || item.entry.status" /></div>
                 <dl>
                   <div><dt>日期</dt><dd>{{ format(day, 'yyyy/MM/dd') }}</dd></div>
                   <div><dt>時段</dt><dd>{{ item.slot.label }} {{ item.slot.time }}</dd></div>
@@ -199,8 +200,8 @@ function openContextMenu(event, day, item) {
                   <template v-if="viewMode === 'week'">
                     <div class="week-slot-heading">
                       <span>{{ item.slot.label }} · {{ item.slot.time }}</span>
-                      <span v-if="item.entry.kind === 'booking'" class="status-label">{{ statusFor(item).label }}</span>
-                      <span v-else-if="item.entry.kind === 'placeholder'" class="placeholder-label">假訂單</span>
+                      <StatusBadge v-if="item.entry.kind === 'booking'" :status="item.booking?.status || item.entry.status" />
+                      <StatusBadge v-else-if="item.entry.kind === 'placeholder'" color="#6d28d9">假訂單</StatusBadge>
                     </div>
                     <strong class="event-name"><LockSimple v-if="item.entry.kind === 'closure'" :size="14" />{{ visibleLabel(item) }}</strong>
                     <div v-if="item.booking" class="week-booking-meta">
@@ -214,7 +215,8 @@ function openContextMenu(event, day, item) {
                     <LockSimple v-if="item.entry.kind === 'closure'" :size="13" weight="bold" />
                     <span v-else class="event-dot"></span>
                     <strong>{{ visibleLabel(item) }}</strong>
-                    <small>{{ item.entry.kind === 'booking' ? statusFor(item).label : item.slot.label }}</small>
+                    <StatusBadge v-if="item.entry.kind === 'booking'" :status="item.booking?.status || item.entry.status" />
+                    <small v-else>{{ item.slot.label }}</small>
                   </template>
                 </button>
               </template>
@@ -265,6 +267,8 @@ function openContextMenu(event, day, item) {
 .calendar-slot.closure { border-color: #dbe3ed; background: #e9edf2; color: #64748b; }
 .calendar-slot.placeholder { border-color: #c4b5fd; background: #f5f3ff; color: #6d28d9; }
 .calendar-grid.month .calendar-slot > strong { overflow: hidden; font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-grid.month .calendar-slot.booking { padding-block: 2px; row-gap: 1px; grid-template-rows: 1fr 20px; }
+.calendar-grid.month .calendar-slot > .status-badge { grid-column: 2; justify-self: start; }
 .calendar-grid.month .calendar-slot > small { grid-column: 2; overflow: hidden; color: currentColor; font-size: .62rem; opacity: .78; text-overflow: ellipsis; white-space: nowrap; }
 .event-dot { width: 6px; height: 6px; justify-self: center; border-radius: 50%; background: var(--booking-status-accent); }
 .calendar-grid.week .day-cell { min-height: 430px; padding: 11px; }
@@ -275,7 +279,6 @@ function openContextMenu(event, day, item) {
 .calendar-grid.week .calendar-slot { display: grid; height: 112px; min-height: 112px; max-height: 112px; align-content: start; gap: 8px; overflow: hidden; padding: 10px; }
 .calendar-grid.week .calendar-slot.available { background: #f1f3f6; }
 .week-slot-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: currentColor; font-size: .66rem; font-weight: 700; }
-.status-label { display: inline-flex; width: fit-content; border-radius: 999px; padding: 2px 7px; background: var(--booking-status-bg); color: var(--booking-status-color); font-size: .64rem; font-weight: 800; }
 .event-name { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; }
 .week-booking-meta { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; color: currentColor; font-size: .68rem; opacity: .85; }
 .week-booking-meta strong { grid-column: 1 / -1; margin-top: 2px; font-size: .78rem; opacity: 1; }
@@ -283,8 +286,6 @@ function openContextMenu(event, day, item) {
 .popover-detail { display: grid; gap: 12px; color: #334155; }
 .popover-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .popover-heading > strong { overflow: hidden; color: #1e293b; font-size: .92rem; text-overflow: ellipsis; white-space: nowrap; }
-.closure-label { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 3px 8px; background: #f1f5f9; color: #64748b; font-size: .68rem; font-weight: 800; }
-.placeholder-label { display: inline-flex; width: fit-content; border-radius: 999px; padding: 3px 8px; background: #ede9fe; color: #6d28d9; font-size: .68rem; font-weight: 800; }
 .popover-detail dl { display: grid; gap: 7px; margin: 0; }
 .popover-detail dl > div { display: grid; grid-template-columns: 66px 1fr; gap: 10px; }
 .popover-detail dt { color: #94a3b8; font-size: .72rem; }

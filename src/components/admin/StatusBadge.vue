@@ -1,22 +1,24 @@
 <script setup>
 import { computed } from 'vue'
-import { getBookingStatus, getBookingStatusCssVars } from '@/domain/constants'
+import { getBookingStatus } from '@/domain/constants'
 
-const props = defineProps({ status: { type: String, required: true } })
-const config = computed(() => getBookingStatus(props.status))
-const statusStyle = computed(() => ({
-  ...getBookingStatusCssVars(props.status),
-  '--el-tag-bg-color': config.value.background,
-  '--el-tag-border-color': config.value.border,
-  '--el-tag-text-color': config.value.color,
-}))
+const props = defineProps({
+  status: { type: String, default: '' },
+  color: { type: String, default: '' },
+})
+const booking = computed(() => props.status ? getBookingStatus(props.status) : null)
+const statusStyle = computed(() => {
+  const color = booking.value?.color || props.color
+  return color ? { '--el-tag-bg-color': color, '--el-tag-border-color': color } : undefined
+})
 </script>
 
 <template>
-  <el-tag class="status-badge" effect="light" round :style="statusStyle">{{ config.label }}</el-tag>
+  <el-tag class="status-badge" effect="dark" round size="small" :style="statusStyle">
+    <slot>{{ booking?.label }}</slot>
+  </el-tag>
 </template>
 
 <style scoped>
-.status-badge { min-height: 27px; padding-inline: 10px; font-size: .75rem; font-weight: 750; white-space: nowrap; }
+.status-badge { flex-shrink: 0; font-weight: 600; }
 </style>
-

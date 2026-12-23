@@ -139,7 +139,7 @@ function changePageSize(size) {
             :width="column.width"
             :min-width="column.minWidth"
             :align="column.align || 'left'"
-            :show-overflow-tooltip="column.showOverflowTooltip"
+            show-overflow-tooltip
             :class-name="column.className"
             :label-class-name="column.labelClassName"
           >
@@ -190,9 +190,9 @@ function changePageSize(size) {
 .table-extensions { display: flex; min-height: 54px; flex: 0 0 auto; align-items: center; justify-content: flex-end; border-bottom: 1px solid #edf1f5; padding: 8px 14px; }
 .dynamic-table-body { min-height: 0; flex: 1; overflow: hidden; padding: 0; }
 .dynamic-table-card :deep(.el-table) { width: 100%; --el-table-border-color: #e2e8f0; --el-table-header-bg-color: #f7f9fc; --el-table-row-hover-bg-color: #f8faff; --el-table-text-color: #334155; --el-table-header-text-color: #64748b; --el-table-tr-bg-color: #fff; --el-fill-color-lighter: #f8fafc; }
-.dynamic-table-card :deep(.el-table th.el-table__cell) { height: 44px; background: #f7f9fc; color: #64748b; font-size: .72rem; font-weight: 800; letter-spacing: .025em; }
-.dynamic-table-card :deep(.el-table td.el-table__cell) { height: 58px; padding-block: 8px; font-size: .82rem; }
-.dynamic-table-card :deep(.el-table .cell) { padding-inline: 12px; }
+.dynamic-table-card :deep(.el-table th.el-table__cell) { height: 38px; padding-block: 4px; background: #f7f9fc; color: #64748b; font-size: .72rem; font-weight: 800; letter-spacing: .025em; }
+.dynamic-table-card :deep(.el-table td.el-table__cell) { height: 42px; padding-block: 4px; font-size: .82rem; }
+.dynamic-table-card :deep(.el-table .cell) { padding-inline: 12px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dynamic-table-card :deep(.el-table--border .el-table__cell) { border-right: 1px solid #e2e8f0; }
 .dynamic-table-card :deep(.el-table__body tr.el-table__row--striped td.el-table__cell) { background: #f8fafc; }
 .dynamic-table-shell :deep(.el-table__fixed-right::before), .dynamic-table-shell :deep(.el-table__fixed::before) { display: none; }
