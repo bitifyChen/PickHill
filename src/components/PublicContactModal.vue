@@ -112,6 +112,9 @@ onBeforeUnmount(() => {
   position: relative;
   display: grid;
   width: min(100%, 440px);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   justify-items: center;
   border-radius: 16px;
   padding: 42px 38px 36px;
@@ -157,6 +160,11 @@ onBeforeUnmount(() => {
   .contact-modal-backdrop { align-items: end; padding: 12px; }
   .contact-modal-panel { padding: 38px 24px 28px; }
   .line-qr, .line-qr-placeholder { width: 154px; height: 154px; }
+}
+@media (max-height: 680px) {
+  .contact-modal-panel { padding: 22px 20px; }
+  .contact-eyebrow { margin-top: 8px; }
+  .contact-description, .line-account { margin-block: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .contact-modal-enter-from .contact-modal-panel, .contact-modal-leave-to .contact-modal-panel { transform: none; }

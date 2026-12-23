@@ -61,7 +61,8 @@ describe('身份與角色', () => {
     await assertFails(getDocs(collection(googleContext('admin-1', { email_verified: false }), 'bookings')))
     const password = googleContext('admin-1', { firebase: { sign_in_provider: 'password', identities: {} } })
     await assertFails(getDocs(collection(password, 'bookings')))
-    await assertFails(getDocs(collection(testEnv.unauthenticatedContext().firestore(), 'publicAvailability')))
+    await assertFails(getDocs(collection(testEnv.unauthenticatedContext().firestore(), 'occupancies')))
+    await assertFails(getDocs(collection(testEnv.unauthenticatedContext().firestore(), 'bookings')))
   })
 
   it('使用者不能修改自己的角色', async () => {
@@ -103,6 +104,65 @@ describe('身份與角色', () => {
 })
 
 describe('訂單與 occupancy', () => {
+  it('未付款、改期與作廢同步更新公開場次', async () => {
+    const db = googleContext('admin-1')
+    const guest = testEnv.unauthenticatedContext().firestore()
+    const order = booking('unpaid', 'admin-1')
+    const ref = doc(db, 'bookings/transfer')
+    const lock = doc(db, 'occupancies', slotId)
+    const marker = doc(db, 'publicCalendar', slotId)
+    const entry = { kind: 'booking', bookingId: 'transfer', venueId: order.venueId, slotId: order.slotId,
+      date: order.date, status: order.status, createdBy: order.createdBy, createdAt: order.createdAt }
+    const create = writeBatch(db)
+    create.set(ref, order)
+    create.set(lock, entry)
+    create.set(marker, { state: 'booked' })
+    await assertSucceeds(create.commit())
+    const nextKey = slotId.replace('12--', '13--')
+    const move = writeBatch(db)
+    move.update(ref, { date: '2026-11-13' })
+    move.delete(lock)
+    move.delete(marker)
+    move.set(doc(db, 'occupancies', nextKey), { ...entry, date: '2026-11-13' })
+    move.set(doc(db, 'publicCalendar', nextKey), { state: 'booked' })
+    await assertSucceeds(move.commit())
+    if ((await getDoc(doc(guest, 'publicCalendar', slotId))).exists()) throw new Error('原場次未釋放')
+    const cancel = writeBatch(db)
+    cancel.update(ref, { status: 'void' })
+    cancel.delete(doc(db, 'occupancies', nextKey))
+    cancel.delete(doc(db, 'publicCalendar', nextKey))
+    await assertSucceeds(cancel.commit())
+    if ((await getDoc(doc(guest, 'publicCalendar', nextKey))).exists()) throw new Error('作廢未釋放')
+  })
+
+  it('只有對應的場次標記能公開，移除場次須同步清除標記', async () => {
+    const db = googleContext('admin-1')
+    const guest = testEnv.unauthenticatedContext().firestore()
+    const marker = doc(db, 'publicCalendar', slotId)
+    const slot = doc(db, 'occupancies', slotId)
+    const visible = doc(guest, 'publicCalendar', slotId)
+    await assertFails(setDoc(visible, { state: 'booked' }))
+    await assertFails(setDoc(marker, { state: 'booked' }))
+    for (const [kind, state] of [['closure', 'contact'], ['placeholder', 'booked']]) {
+      const entry = { kind, venueId: 'forest-court', date: '2026-11-12', slotId: 'morning',
+        reason: '內部備註', createdBy: 'admin-1', createdAt: Timestamp.now() }
+      await assertFails(setDoc(slot, entry))
+      const batch = writeBatch(db)
+      batch.set(slot, entry)
+      batch.set(marker, { state })
+      await assertSucceeds(batch.commit())
+      await assertFails(updateDoc(marker, { reason: '內部備註' }))
+      await assertFails(updateDoc(marker, { state: state === 'booked' ? 'contact' : 'booked' }))
+      await assertFails(deleteDoc(marker))
+      await assertFails(deleteDoc(slot))
+      if ((await getDoc(visible)).data().state !== state) throw new Error('場次標記錯誤')
+      const clear = writeBatch(db)
+      clear.delete(slot)
+      clear.delete(marker)
+      await assertSucceeds(clear.commit())
+    }
+  })
+
   it('staff 不可跳過正常狀態流程，admin 可例外修正', async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), 'bookings/order-1'), booking('confirmed'))
@@ -116,6 +176,7 @@ describe('訂單與 occupancy', () => {
       const batch = writeBatch(db)
       batch.update(doc(db, 'bookings/order-1'), { status: 'unpaid', updatedBy: uid, updatedAt: Timestamp.now() })
       batch.update(doc(db, 'occupancies', slotId), { status: 'unpaid' })
+      batch.set(doc(db, 'publicCalendar', slotId), { state: 'booked' })
       return batch.commit()
     }
     await assertFails(changeStatus('staff-1'))
@@ -129,6 +190,7 @@ describe('訂單與 occupancy', () => {
 
     const batch = writeBatch(db)
     batch.set(doc(db, 'bookings/order-2'), order)
+    batch.delete(doc(db, 'publicCalendar', slotId))
     batch.set(doc(db, 'occupancies/forest-court--2026-11-12--morning'), {
       kind: 'booking', bookingId: 'order-2', venueId: 'forest-court', date: '2026-11-12',
       slotId: 'morning', status: 'unconfirmed', createdBy: 'staff-1', createdAt: Timestamp.now(),
@@ -173,6 +235,7 @@ describe('訂單與 occupancy', () => {
     const batch = writeBatch(db)
     batch.update(currentRef, { ...edited, status: 'completed' })
     batch.update(doc(db, 'occupancies', slotId), { status: 'completed' })
+    batch.set(doc(db, 'publicCalendar', slotId), { state: 'booked' })
     await assertSucceeds(batch.commit())
     await assertFails(updateDoc(currentRef, { ...edited, payment: null, paidAt: null }))
   })
@@ -201,6 +264,7 @@ describe('訂單與 occupancy', () => {
     const lockRef = doc(db, 'occupancies/forest-court--2026-11-12--morning')
     const acquire = (bookingId) => runTransaction(db, async (transaction) => {
       if ((await transaction.get(lockRef)).exists()) throw new Error('conflict')
+      transaction.set(doc(db, 'publicCalendar', slotId), { state: 'contact' })
       transaction.set(lockRef, {
         kind: 'closure', venueId: 'forest-court', date: '2026-11-12', slotId: 'morning',
         reason: bookingId, createdBy: 'admin-1', createdAt: Timestamp.now(),

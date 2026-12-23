@@ -14,6 +14,17 @@ import { db, firebaseReady } from '@/lib/firebase'
 import { canTransitionStatus, occupancyKey, USER_ROLES } from '@/domain/constants'
 import { isBookingDate, paymentRecordErrors } from '@/domain/bookingPayments'
 import { readDemoData, writeDemoData } from './demoData'
+import { siteConfig } from '@/config/site'
+import { publicSlotState } from '@/domain/publicCalendar'
+
+function syncPublicSlot(transaction, entry, remove = false) {
+  if (entry.venueId !== siteConfig.publicVenueId) return
+  const key = occupancyKey(entry.venueId, entry.date, entry.slotId)
+  const ref = doc(db, 'publicCalendar', key)
+  const state = remove ? null : publicSlotState(entry)
+  if (state) transaction.set(ref, { state })
+  else transaction.delete(ref)
+}
 
 const nowIso = () => new Date().toISOString()
 const firestoreNow = () => Timestamp.now()
@@ -266,6 +277,7 @@ export async function saveBooking(booking, actor, role = USER_ROLES.STAFF) {
     transaction.set(bookingRef, payload)
     if (holdsBooking(oldOccupancy?.data(), id)) {
       transaction.delete(oldRef)
+      syncPublicSlot(transaction, oldOccupancy.data(), true)
     }
     if (payload.status !== 'void') {
       const occupancy = {
@@ -279,6 +291,7 @@ export async function saveBooking(booking, actor, role = USER_ROLES.STAFF) {
         createdBy: payload.createdBy,
       }
       transaction.set(newOccupancyRef, occupancy)
+      syncPublicSlot(transaction, occupancy)
     }
     return { id, ...payload }
   })
@@ -306,6 +319,7 @@ export async function createClosure({ venueId, date, slotId, reason = '' }, acto
   await runTransaction(db, async (transaction) => {
     if ((await transaction.get(ref)).exists()) throw new Error('這個場次已被預約或封鎖')
     transaction.set(ref, payload)
+    syncPublicSlot(transaction, payload)
   })
   return { id, ...payload }
 }
@@ -319,7 +333,11 @@ export async function deleteClosure(id) {
   }
   await runTransaction(db, async (transaction) => {
     const ref = doc(db, 'occupancies', id)
-    if ((await transaction.get(ref)).data()?.kind === 'closure') transaction.delete(ref)
+    const entry = (await transaction.get(ref)).data()
+    if (entry?.kind === 'closure') {
+      transaction.delete(ref)
+      syncPublicSlot(transaction, entry, true)
+    }
   })
 }
 
@@ -345,6 +363,7 @@ export async function createPlaceholder({ venueId, date, slotId, reason = '' }, 
   await runTransaction(db, async (transaction) => {
     if ((await transaction.get(ref)).exists()) throw new Error('這個場次已被預約、封鎖或設為假訂單')
     transaction.set(ref, payload)
+    syncPublicSlot(transaction, payload)
   })
   return { id, ...payload }
 }
@@ -358,7 +377,11 @@ export async function deletePlaceholder(id) {
   }
   await runTransaction(db, async (transaction) => {
     const ref = doc(db, 'occupancies', id)
-    if ((await transaction.get(ref)).data()?.kind === 'placeholder') transaction.delete(ref)
+    const entry = (await transaction.get(ref)).data()
+    if (entry?.kind === 'placeholder') {
+      transaction.delete(ref)
+      syncPublicSlot(transaction, entry, true)
+    }
   })
 }
 

@@ -232,7 +232,15 @@ onBeforeUnmount(() => {
             <article class="pricing-card play-card">
               <p class="pricing-kicker"><span></span>想打匹克球</p>
               <h3>匹克球暢打三小時</h3>
-              <div class="price-line"><span class="price-prefix">NT$</span><strong>{{ peakPricing ? '5,000' : '3,750' }}</strong><span>起 / 每時段</span></div>
+              <p class="opening-offer">
+                <span>慶開幕優惠</span>
+                <s>原價 NT$10,000</s>
+              </p>
+              <div class="price-line" aria-live="polite" aria-atomic="true">
+                <span class="price-prefix">NT$</span>
+                <strong>{{ peakPricing ? '5,000' : '3,750' }}</strong>
+                <span>起 / 每時段</span>
+              </div>
               <p class="pricing-description">{{ peakPricing ? '平日晚間與國定假日' : '平日早場、午場' }}</p>
               <div class="pricing-switch" role="group" aria-label="切換收費時段">
                 <button type="button" :aria-pressed="!peakPricing" @click="peakPricing = false">離峰</button>
@@ -242,6 +250,7 @@ onBeforeUnmount(() => {
                 <li>包場不限人數，可自行安排輪流上場</li>
                 <li>專屬休息座位區</li>
                 <li>提供冷藏設備與流理台</li>
+                <li>如有飲食，酌收清潔費 NT$2,000</li>
               </ul>
               <a class="pricing-cta pricing-cta-outline" href="#availability">選擇時段 <span aria-hidden="true">›</span></a>
             </article>
@@ -257,6 +266,7 @@ onBeforeUnmount(() => {
                 <li>租借範圍約 600 坪，包含 200 坪草地、200 坪活動空間，以及共 200 坪的球場與休憩區</li>
                 <li>專屬 KTV 包廂，備有歡唱設備</li>
                 <li>專用停車場，可停 10 到 25 部車</li>
+                <li>如有飲食，酌收清潔費 NT$2,000</li>
               </ul>
               <button class="pricing-cta" type="button" @click="openContact">聯繫我們 <span aria-hidden="true">›</span></button>
             </article>
@@ -467,7 +477,11 @@ onBeforeUnmount(() => {
 .pricing-kicker { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--accent-strong); font-size: .85rem; font-weight: 700; letter-spacing: .12em; }
 .pricing-kicker span { width: 42px; height: 1px; background: currentColor; }
 .pricing-card h3 { margin: 36px 0 0; color: var(--text); font-size: clamp(1.6rem, 3vw, 2.25rem); letter-spacing: -.035em; }
-.price-line { display: flex; min-height: 1.1em; align-items: baseline; gap: 10px; margin-top: 32px; color: var(--text-soft); }
+.opening-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 16px 0 0; font-size: .875rem; line-height: 24px; }
+.opening-offer span { padding-inline: 10px; border-radius: 6px; background: #d9efdf; color: #123d2e; font-weight: 700; }
+.opening-offer s { color: rgb(255 255 255 / .78); text-decoration-thickness: 1.5px; }
+.price-line { display: flex; min-height: 1.1em; align-items: baseline; gap: 10px; margin-top: 48px; color: var(--text-soft); }
+.play-card .price-line { margin-top: 8px; color: rgb(255 255 255 / .78); }
 .price-line .price-prefix { min-width: 2.3em; }
 .price-line strong { color: var(--text); font-size: clamp(2.2rem, 4.2vw, 3.4rem); line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .price-line span:last-child { font-size: .95rem; }
@@ -565,7 +579,7 @@ onBeforeUnmount(() => {
   .nav-links { position: absolute; top: 64px; right: 18px; display: none; min-width: 190px; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 16px; padding: 10px; background: rgb(255 255 255 / .98); color: var(--text); box-shadow: 0 24px 60px rgb(19 38 30 / .14); }
   .nav-links.is-open { display: flex; }
   .nav-links a, .nav-links button { width: 100%; padding: 10px 12px; text-align: left; }
-  .nav-actions .button-primary { display: none; }
+  .nav-actions .button-primary { padding-inline: 14px; white-space: nowrap; }
   .menu-button { display: block; }
   .experience-stage { min-height: 0; }
   .experience-photo-frame { width: 76%; }
@@ -576,6 +590,10 @@ onBeforeUnmount(() => {
   .footer-grid > * + * { border-left: 0; padding-left: 0; }
 }
 
+@media (min-width: 768px) and (max-width: 960px) {
+  .pricing-description, .venue-description { min-height: 3.6em; }
+}
+
 @media (max-width: 767px) {
   .hero-content { padding-bottom: 60px; }
   .hero h1 { max-width: 11ch; font-size: clamp(2.3rem, 10.5vw, 3.6rem); }
@@ -584,7 +602,6 @@ onBeforeUnmount(() => {
   .pricing-cards { grid-template-columns: 1fr; gap: 16px; }
   .pricing-card { min-height: 0; padding: 28px; }
   .pricing-card h3 { margin-top: 28px; }
-  .price-line { margin-top: 24px; }
   .pricing-switch-spacer { height: 48px; flex-basis: 48px; margin-top: 22px; }
   .venue-card .price-line { margin-top: 28px; }
   .contact-section { padding-block: 56px; }

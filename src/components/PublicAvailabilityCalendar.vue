@@ -1,10 +1,13 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { addMonths, eachDayOfInterval, endOfMonth, format, getDay, isBefore, startOfDay, startOfMonth } from 'date-fns'
+import { onUnmounted, ref, watch } from 'vue'
+import { addMonths, eachDayOfInterval, endOfMonth, format, getDay, parseISO, startOfMonth } from 'date-fns'
+import { collection, documentId, getDocsFromServer, limit, query, where } from 'firebase/firestore'
 import { zhTW } from 'date-fns/locale'
 import { PhCaretLeft as CaretLeft, PhCaretRight as CaretRight } from '@phosphor-icons/vue'
-import { SLOTS } from '@/domain/constants'
-import { firebaseReady } from '@/lib/firebase'
+import { SLOTS, occupancyKey } from '@/domain/constants'
+import { todayInTaipei } from '@/domain/bookingPayments'
+import { publicSlotState } from '@/domain/publicCalendar'
+import { db, firebaseReady } from '@/lib/firebase'
 import { readDemoData } from '@/services/demoData'
 
 const props = defineProps({
@@ -13,10 +16,34 @@ const props = defineProps({
 })
 const emit = defineEmits(['contact'])
 
-const focusMonth = ref(startOfMonth(new Date()))
-const statusMap = computed(() => new Map(firebaseReady ? [] : readDemoData().occupancies
-  .filter((entry) => entry.venueId === props.venueId)
-  .map((entry) => [`${entry.date}-${entry.slotId}`, entry.kind === 'closure' ? 'contact' : 'booked'])))
+const today = ref(todayInTaipei())
+const focusMonth = ref(startOfMonth(parseISO(today.value)))
+const statusMap = ref(null)
+const failed = ref(false)
+let requestId = 0
+
+async function refreshMonth() {
+  const id = ++requestId
+  today.value = todayInTaipei()
+  statusMap.value = null
+  failed.value = false
+  if (!firebaseReady) {
+    statusMap.value = new Map(readDemoData().occupancies.map(entry => [entry.id, publicSlotState(entry)]))
+    return
+  }
+  const prefix = `${props.venueId}--${format(focusMonth.value, 'yyyy-MM')}-`
+  try {
+    const result = await getDocsFromServer(query(collection(db, 'publicCalendar'),
+      where(documentId(), '>=', prefix), where(documentId(), '<', prefix + '32'), limit(94)))
+    if (id === requestId) statusMap.value = new Map(result.docs.map(item => [item.id, item.data().state]))
+  } catch {
+    if (id === requestId) failed.value = true
+  }
+}
+
+watch([focusMonth, () => props.venueId], refreshMonth, { immediate: true })
+window.addEventListener('focus', refreshMonth)
+onUnmounted(() => window.removeEventListener('focus', refreshMonth))
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 
 function monthDays(month) {
@@ -28,9 +55,10 @@ function dayOffset(month) {
 }
 
 function statusFor(day, slotId) {
-  if (isBefore(day, startOfDay(new Date()))) return 'past'
-  if (firebaseReady) return 'inquiry'
-  return statusMap.value.get(`${format(day, 'yyyy-MM-dd')}-${slotId}`) || 'available'
+  const date = format(day, 'yyyy-MM-dd')
+  if (date < today.value) return 'past'
+  if (!statusMap.value) return 'inquiry'
+  return statusMap.value.get(occupancyKey(props.venueId, date, slotId)) || 'available'
 }
 
 function statusLabel(status) {
@@ -38,7 +66,7 @@ function statusLabel(status) {
   if (status === 'contact') return '電洽'
   if (status === 'past') return '已過期'
   if (status === 'inquiry') return '請透過 LINE 確認'
-  return '可預約'
+  return '可詢問'
 }
 
 function moveMonth(amount) {
@@ -51,8 +79,7 @@ function moveMonth(amount) {
   <section class="availability-panel" aria-labelledby="availability-title">
     <div class="availability-copy">
       <h3 id="availability-title">查看可預約場次</h3>
-      <p v-if="firebaseReady">每日提供早、午、晚三個時段。請透過 LINE 確認想預約的日期與場次。</p>
-      <p v-else>沒有劃線的時段可以詢問預約，劃線表示已出租，灰色「電洽」表示該場次需另外確認。</p>
+      <p>每日提供早、午、晚三個時段。劃線表示已出租，灰色「電洽」表示需另外確認。</p>
       <div class="availability-contact">
         <p>選好日期後，請透過 LINE 告訴我們場次和人數，我們會一併確認其他服務與器材需求。</p>
         <button class="button-primary" type="button" @click="emit('contact')">{{ contactLabel }}</button>
@@ -65,11 +92,12 @@ function moveMonth(amount) {
         <h4>{{ format(focusMonth, 'yyyy 年 M 月', { locale: zhTW }) }}</h4>
         <button type="button" aria-label="下個月" @click="moveMonth(1)"><CaretRight :size="20" /></button>
       </div>
-      <div v-if="!firebaseReady" class="availability-legend" aria-label="場次狀態說明">
-        <span><i class="legend-mark available"></i>可預約</span>
+      <div v-if="statusMap" class="availability-legend" aria-label="場次狀態說明">
+        <span><i class="legend-mark available"></i>可詢問</span>
         <span><i class="legend-mark booked"></i>已出租</span>
         <span><i class="legend-mark contact"></i>電洽</span>
       </div>
+      <div v-else class="availability-legend" role="status">{{ failed ? '暫時無法取得場次，請透過 LINE 確認。' : '正在更新場次…' }}</div>
       <div class="weekday-row" aria-hidden="true"><span v-for="weekday in weekdays" :key="weekday">{{ weekday }}</span></div>
       <div class="date-grid">
         <span v-for="index in dayOffset(focusMonth)" :key="`blank-${index}`" class="date-blank"></span>
@@ -124,6 +152,7 @@ function moveMonth(amount) {
 .public-slot.booked { position: relative; background: transparent; color: #87928c; text-decoration: line-through; text-decoration-thickness: 1px; }
 .public-slot.contact { background: #e4e7e5; color: #59635e; }
 .public-slot.past { background: transparent; color: #b5bcb8; }
+.public-slot.inquiry { background: transparent; color: var(--text-soft); }
 @media (max-width: 860px) {
   .availability-panel { grid-template-columns: 1fr; }
   .date-cell { min-height: 100px; }

@@ -138,7 +138,7 @@ export function buildBookingPdf(booking) {
     margin: [0, 0, 0, 4],
   })
   const contact = siteConfig.lineUrl ? {
-    text: '透過 LINE 聯絡森丘',
+    text: `透過 LINE 聯絡森丘（${siteConfig.lineId}）`,
     link: siteConfig.lineUrl,
     color: accent,
     decoration: 'underline',

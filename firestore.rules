@@ -283,16 +283,44 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function calendarState(entry) {
+      return entry.kind == 'closure' ? 'contact' :
+        (entry.kind == 'booking' && entry.status == 'unconfirmed' ? null : 'booked');
+    }
+
+    function calendarMatches(slotKey, state) {
+      let path = /databases/$(database)/documents/publicCalendar/$(slotKey);
+      return state == null ? !existsAfter(path) : getAfter(path).data.state == state;
+    }
+
+    function calendarSourceState(slotKey) {
+      let path = /databases/$(database)/documents/occupancies/$(slotKey);
+      return existsAfter(path) ? calendarState(getAfter(path).data) : null;
+    }
+
+    match /publicCalendar/{slotKey} {
+      allow get: if true;
+      allow list: if request.query.limit <= 94;
+      allow create, update: if isStaff() &&
+        slotKey.matches('^forest-court--[0-9]{4}-[0-9]{2}-[0-9]{2}--(morning|afternoon|evening)$') &&
+        request.resource.data.keys().hasOnly(['state']) &&
+        request.resource.data.state in ['booked', 'contact'] &&
+        request.resource.data.state == calendarSourceState(slotKey);
+      allow delete: if isStaff() && calendarSourceState(slotKey) == null;
+    }
+
     match /occupancies/{slotKey} {
       allow read: if isStaff();
-      allow create, update: if slotKey == occupancyId(request.resource.data) && (
+      allow create, update: if slotKey == occupancyId(request.resource.data) &&
+        (request.resource.data.venueId != 'forest-court' || calendarMatches(slotKey, calendarState(request.resource.data))) && (
         resource == null || (request.resource.data.kind == resource.data.kind &&
           request.resource.data.get('bookingId', '') == resource.data.get('bookingId', ''))
       ) && (
         (isStaff() && validBookingOccupancy(request.resource.data) && matchesActiveBooking(request.resource.data)) ||
         (isAdmin() && (validClosure(request.resource.data) || validPlaceholder(request.resource.data)))
       );
-      allow delete: if (isAdmin() && resource.data.kind in ['closure', 'placeholder']) || (
+      allow delete: if (resource.data.venueId != 'forest-court' || calendarMatches(slotKey, null)) &&
+        ((isAdmin() && resource.data.kind in ['closure', 'placeholder']) || (
         isStaff() && resource.data.kind == 'booking' &&
         (
           getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.status == 'void' ||
@@ -300,7 +328,7 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.date != resource.data.date ||
           getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.slotId != resource.data.slotId
         )
-      );
+      ));
     }
 
     match /{document=**} {

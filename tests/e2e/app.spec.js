@@ -2,10 +2,20 @@ import { expect, test } from '@playwright/test'
 
 test('前台顯示價格、時段與 LINE 聯繫狀態', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('三小時包場')
-  await expect(page.getByText('早場', { exact: true })).toBeVisible()
-  await expect(page.getByText(/3,750/).first()).toBeVisible()
-  await expect(page.locator('.hero').getByText('LINE 設定中')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('專屬於你的匹克球場')
+  await expect(page.locator('.pricing-description')).toHaveText('平日早場、午場')
+  await expect(page.locator('.play-card .price-line strong')).toHaveText('3,750')
+  const lineUrl = 'https://lin.ee/TIS1BTf'
+  const dialog = page.getByRole('dialog', { name: '加入森丘官方 LINE' })
+  for (const name of ['聯絡我們', '聯繫我們', '立即預約']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(dialog.getByText('@902pdbwg')).toBeVisible()
+    await dialog.getByRole('img', { name: '森丘官方 LINE QR Code' }).evaluate(image => image.decode())
+    await expect(dialog.getByRole('link', { name: '開啟 LINE' })).toHaveAttribute('href', lineUrl)
+    await dialog.getByRole('button', { name: '關閉聯絡視窗' }).click()
+    await expect(dialog).toBeHidden()
+  }
+  await expect(page.getByRole('link', { name: '森丘官方 LINE' })).toHaveAttribute('href', lineUrl)
 })
 
 test('降低動態模式仍顯示首頁內容', async ({ page }) => {
