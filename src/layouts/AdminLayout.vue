@@ -178,7 +178,7 @@ async function logout() {
 .sidebar-collapsed .sidebar-brand { padding-inline: 22px; }
 .sidebar-collapsed .admin-sidebar nav a, .sidebar-collapsed .logout-button { justify-content: center; padding-inline: 0; }
 :deep(.admin-page) { padding: 18px 0 30px; }
-:deep(.admin-page.table-page) { display: flex; height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
+:deep(.admin-page.table-page) { display: flex; height: 100%; min-height: 0; flex-direction: column; overflow: hidden; padding-block: 0; }
 :deep(.button-primary), :deep(.button-secondary), :deep(.button-ghost) { min-height: 42px; border-radius: 10px; padding: 9px 16px; }
 :deep(.button-primary) { background: #0f172a; box-shadow: 0 8px 18px rgb(15 23 42 / .15); }
 :deep(.button-primary:hover) { background: #1e293b; }

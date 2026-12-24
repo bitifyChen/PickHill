@@ -22,17 +22,18 @@ const props = defineProps({
 const emit = defineEmits(['update:filters', 'edit', 'remove', 'page-change'])
 const currentPage = ref(1)
 const pageSize = ref(10)
+const table = ref(null)
 const searchDraft = ref({ ...props.filters })
 const searchDefaults = computed(() => Object.fromEntries(props.search.map((field) => [field.name, field.default ?? ''])))
 const searchDisplayFields = computed(() => props.search.map((field) => {
-  const width = field.type === 'select' ? 160 : field.type === 'date' ? 180 : field.type === 'daterange' ? 300 : 220
+  const width = field.type === 'select' ? 104 : field.type === 'date' ? 130 : field.type === 'daterange' ? 260 : 180
   return {
     ...field,
     label: '',
     placeholder: field.placeholder || (field.type === 'select' ? `請選擇${field.label}` : field.label),
     props: {
       ...field.props,
-      style: { ...(typeof field.props?.style === 'object' ? field.props.style : {}), width: `${width}px` },
+      style: { ...(typeof field.props?.style === 'object' ? field.props.style : {}), width: `var(--search-field-width, ${width}px)` },
     },
   }
 }))
@@ -60,11 +61,12 @@ watch(() => props.data.length, () => {
   currentPage.value = Math.min(currentPage.value, lastPage)
 })
 
-watch(() => props.filters, () => {
-  currentPage.value = 1
-}, { deep: true })
+watch([currentPage, pageSize, () => props.filters], () => {
+  table.value?.setScrollTop(0)
+}, { deep: true, flush: 'post' })
 
 watch(() => props.filters, (value) => {
+  currentPage.value = 1
   searchDraft.value = { ...value }
 }, { deep: true })
 
@@ -110,10 +112,10 @@ function changePageSize(size) {
 <template>
   <section class="dynamic-table-shell">
     <div v-if="search.length" class="dynamic-table-search" @keydown.enter.prevent="submitSearch">
-      <DynamicForm :model-value="searchDraft" :fields="searchDisplayFields" :columns="search.length" @update:model-value="updateFilters" />
+      <DynamicForm size="small" :model-value="searchDraft" :fields="searchDisplayFields" :columns="search.length" @update:model-value="updateFilters" />
       <div class="search-actions">
-        <el-button type="danger" plain round :disabled="isSearchEmpty" @click="resetSearch"><Trash :size="15" />清除</el-button>
-        <el-button type="primary" round :loading="loading" @click="submitSearch"><MagnifyingGlass :size="15" />搜尋</el-button>
+        <el-button size="small" type="danger" plain round :disabled="isSearchEmpty" @click="resetSearch"><Trash :size="13" />清除</el-button>
+        <el-button size="small" type="primary" round :loading="loading" @click="submitSearch"><MagnifyingGlass :size="13" />搜尋</el-button>
       </div>
     </div>
 
@@ -122,6 +124,7 @@ function changePageSize(size) {
 
       <div class="dynamic-table-body">
         <el-table
+          ref="table"
           v-loading="loading"
           :data="tableData"
           :row-key="rowKey"
@@ -164,6 +167,7 @@ function changePageSize(size) {
       <div class="dynamic-table-count"><span>總筆數</span><strong>{{ totalCount }}</strong></div>
       <el-pagination
         background
+        size="small"
         :current-page="currentPage"
         :page-size="pageSize"
         :page-sizes="paginationConfig.pageSizes || [10, 20, 50]"
@@ -177,18 +181,19 @@ function changePageSize(size) {
 </template>
 
 <style scoped>
-.dynamic-table-shell { display: flex; width: 100%; min-width: 0; min-height: 420px; flex: 1; flex-direction: column; gap: 14px; overflow: hidden; }
-.dynamic-table-search { display: grid; flex: 0 0 auto; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; border: 1px solid #f1f5f9; border-radius: 16px; padding: 16px 20px; background: #fff; box-shadow: 0 4px 8px rgb(15 23 42 / .025); }
-.dynamic-table-search :deep(.dynamic-form-grid) { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.dynamic-table-search :deep(.el-form-item) { max-width: 100%; margin-bottom: 0; }
+.dynamic-table-shell { display: flex; width: 100%; min-width: 0; min-height: 0; flex: 1; flex-direction: column; gap: 10px; overflow: hidden; }
+.dynamic-table-search { --el-component-size: var(--el-component-size-small); display: grid; flex: 0 0 auto; min-height: 46px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; border: 1px solid #eef2f7; border-radius: 10px; padding: 6px 10px; background: #fff; box-shadow: 0 4px 8px rgb(15 23 42 / .025); }
+.dynamic-table-search :deep(.dynamic-form-grid) { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.dynamic-table-search :deep(.el-form-item) { min-width: 0; max-width: 100%; margin-bottom: 0; }
 .dynamic-table-search :deep(.el-form-item__label) { display: none; }
-.dynamic-table-search :deep(.el-input), .dynamic-table-search :deep(.el-select), .dynamic-table-search :deep(.el-input-number), .dynamic-table-search :deep(.el-date-editor) { max-width: 100%; height: 36px; }
-.dynamic-table-search :deep(.el-input__wrapper), .dynamic-table-search :deep(.el-select__wrapper), .dynamic-table-search :deep(.el-input-number .el-input__wrapper), .dynamic-table-search :deep(.el-date-editor.el-input__wrapper), .dynamic-table-search :deep(.el-date-editor .el-input__wrapper) { box-sizing: border-box; height: 36px; min-height: 36px; }
-.search-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 0; }
-.search-actions :deep(.el-button) { height: 36px; min-height: 36px; margin-left: 0; padding-inline: 15px; font-size: .78rem; font-weight: 700; }
+.dynamic-table-search :deep(.el-form-item__content) { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.dynamic-table-search :deep(.el-input__wrapper), .dynamic-table-search :deep(.el-select__wrapper) { height: var(--el-component-size-small); border-radius: 6px; }
+.search-actions { display: flex; align-items: center; gap: 6px; }
+.search-actions :deep(.el-button) { margin-left: 0; gap: 3px; font-weight: 700; }
 .dynamic-table-card { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgb(15 23 42 / .035); }
 .table-extensions { display: flex; min-height: 54px; flex: 0 0 auto; align-items: center; justify-content: flex-end; border-bottom: 1px solid #edf1f5; padding: 8px 14px; }
-.dynamic-table-body { min-height: 0; flex: 1; overflow: hidden; padding: 0; }
+.dynamic-table-body { min-height: 0; flex: 1; overflow: hidden; }
+.dynamic-table-body :deep(.el-table__body-wrapper .el-scrollbar__wrap) { overscroll-behavior: contain; }
 .dynamic-table-card :deep(.el-table) { width: 100%; --el-table-border-color: #e2e8f0; --el-table-header-bg-color: #f7f9fc; --el-table-row-hover-bg-color: #f8faff; --el-table-text-color: #334155; --el-table-header-text-color: #64748b; --el-table-tr-bg-color: #fff; --el-fill-color-lighter: #f8fafc; }
 .dynamic-table-card :deep(.el-table th.el-table__cell) { height: 38px; padding-block: 4px; background: #f7f9fc; color: #64748b; font-size: .72rem; font-weight: 800; letter-spacing: .025em; }
 .dynamic-table-card :deep(.el-table td.el-table__cell) { height: 42px; padding-block: 4px; font-size: .82rem; }
@@ -197,25 +202,22 @@ function changePageSize(size) {
 .dynamic-table-card :deep(.el-table__body tr.el-table__row--striped td.el-table__cell) { background: #f8fafc; }
 .dynamic-table-shell :deep(.el-table__fixed-right::before), .dynamic-table-shell :deep(.el-table__fixed::before) { display: none; }
 .dynamic-table-card :deep(.el-table__fixed-right), .dynamic-table-card :deep(.el-table-fixed-column--right) { box-shadow: none; }
-.dynamic-table-pagination { display: flex; min-height: 64px; flex: 0 0 auto; align-items: center; gap: 16px; border: 1px solid #eef2f7; border-radius: 12px; padding: 9px 14px; background: rgb(248 250 252 / .8); }
-.dynamic-table-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; border: 1px solid #f1f5f9; border-radius: 8px; padding: 6px 12px; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / .035); }
+.dynamic-table-pagination { display: flex; min-height: 46px; flex: 0 0 auto; align-items: center; gap: 12px; border: 1px solid #eef2f7; border-radius: 10px; padding: 6px 10px; background: rgb(248 250 252 / .8); }
+.dynamic-table-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; border: 1px solid #f1f5f9; border-radius: 6px; padding: 3px 8px; line-height: 16px; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / .035); }
 .dynamic-table-count span { color: #94a3b8; font-size: .68rem; font-weight: 800; letter-spacing: .035em; }
 .dynamic-table-count strong { color: #1e293b; font-size: .82rem; font-weight: 800; }
-.dynamic-table-pagination :deep(.el-pagination) { margin-left: auto; }
-.dynamic-table-pagination :deep(.el-pagination__sizes .el-input__wrapper) { border-radius: 8px; background: #fff; }
-.dynamic-table-pagination :deep(button), .dynamic-table-pagination :deep(.el-pager li) { border: 1px solid #f1f5f9; border-radius: 8px; background: #fff; transition: color .15s ease, border-color .15s ease, background-color .15s ease; }
+.dynamic-table-pagination :deep(.el-pagination) { margin-left: auto; --el-pagination-item-gap: 10px; --el-component-size: var(--el-component-size-small); }
+.dynamic-table-pagination :deep(.el-pagination__sizes .el-select) { width: 104px; }
+.dynamic-table-pagination :deep(.el-pagination__jump .el-input__wrapper) { height: var(--el-component-size-small); }
+.dynamic-table-pagination :deep(button), .dynamic-table-pagination :deep(.el-pager li) { border: 1px solid #f1f5f9; border-radius: 6px; background: #fff; transition: color .15s ease, border-color .15s ease, background-color .15s ease; }
 .dynamic-table-pagination :deep(button:hover), .dynamic-table-pagination :deep(.el-pager li:hover) { border-color: #3b82f6; color: #2563eb; }
 .dynamic-table-pagination :deep(.el-pager li.is-active) { border-color: #3b82f6; background: #3b82f6; color: #fff; box-shadow: 0 4px 6px rgb(59 130 246 / .2); }
-@media (max-width: 1100px) {
-  .dynamic-table-search { grid-template-columns: 1fr; }
-  .search-actions { justify-content: flex-end; }
-}
 @media (max-width: 600px) {
-  .dynamic-table-shell { min-height: 520px; }
-  .dynamic-table-search { gap: 10px; padding: 14px; }
+  .dynamic-table-search { --search-field-width: 100%; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .dynamic-table-search :deep(.el-form-item) { flex: 1 1 calc(50% - 4px); }
   .search-actions :deep(.el-button) { flex: 1; }
   .table-extensions { min-height: 50px; }
-  .dynamic-table-pagination { overflow-x: auto; gap: 8px; padding-inline: 10px; }
+  .dynamic-table-pagination { overflow-x: auto; gap: 8px; }
   .dynamic-table-count { display: none; }
   .dynamic-table-pagination :deep(.el-pagination__sizes), .dynamic-table-pagination :deep(.el-pagination__jump) { display: none; }
 }

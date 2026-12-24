@@ -24,6 +24,7 @@ const definitions = {
   equipment: { removable: true, title: '器材租借', singular: '器材', description: '管理租借或買斷器材的單價與計價標籤。' },
 }
 const definition = computed(() => definitions[props.kind])
+const showSortOrder = computed(() => props.kind === 'venues')
 const canRemove = computed(() => definition.value.removable && auth.isAdmin)
 const items = computed(() => [...(operations[props.kind] || [])]
   .sort((left, right) => Number(left.sortOrder || 0) - Number(right.sortOrder || 0)))
@@ -48,7 +49,9 @@ const columns = computed(() => [
           { prop: 'chargeLabel', label: '計價標籤', minWidth: 120 },
         ]),
   { prop: 'active', label: '狀態', width: 100, slot: 'status' },
-  { prop: 'sortOrder', label: '顯示順序', width: 105, align: 'center', className: 'catalog-order-cell', labelClassName: 'catalog-order-heading' },
+  ...(showSortOrder.value
+    ? [{ prop: 'sortOrder', label: '顯示順序', width: 105, align: 'center', className: 'catalog-order-cell', labelClassName: 'catalog-order-heading' }]
+    : []),
 ])
 const form = reactive({})
 const formFields = computed(() => [
@@ -156,7 +159,7 @@ watch(() => props.kind, () => operations.loadCatalogs())
 
     <BaseModal :open="modalOpen" :title="`${form.id ? '編輯' : '新增'}${definition.singular}`" @close="!removing && (modalOpen = false)">
       <DynamicForm :model-value="form" :fields="formFields" :columns="2" @update:model-value="updateForm" />
-      <section class="display-settings">
+      <section v-if="showSortOrder" class="display-settings">
         <div><h3>顯示設定</h3><p>此設定只影響項目的排列位置。</p></div>
         <DynamicForm :model-value="form" :fields="displayFields" :columns="1" @update:model-value="updateForm" />
       </section>

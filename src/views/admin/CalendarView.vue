@@ -218,18 +218,25 @@ async function removeClosure() {
 </script>
 
 <template>
-  <main class="admin-page">
-    <section class="calendar-filter">
-      <div class="field venue-field"><label class="sr-only" for="calendar-venue">場地</label><el-select id="calendar-venue" v-model="venueId" placeholder="選擇場地"><el-option v-for="venue in activeVenues" :key="venue.id" :label="venue.name" :value="venue.id" /></el-select></div>
-    </section>
-
+  <main class="admin-page calendar-page">
     <section class="calendar-toolbar" aria-label="日曆操作">
-      <el-radio-group v-model="viewMode" class="view-switch" aria-label="日曆顯示模式">
-        <el-radio-button value="week">週</el-radio-button>
-        <el-radio-button value="month">月</el-radio-button>
-      </el-radio-group>
-      <div class="period-control"><button type="button" :aria-label="viewMode === 'week' ? '上一週' : '上個月'" @click="movePeriod(-1)"><CaretLeft :size="19" /></button><button class="today-button" type="button" @click="goToday">今天</button><strong>{{ periodTitle }}</strong><button type="button" :aria-label="viewMode === 'week' ? '下一週' : '下個月'" @click="movePeriod(1)"><CaretRight :size="19" /></button></div>
-      <button class="button-primary add-booking" type="button" :disabled="!venueId" @click="selectSlot({ date: todayInTaipei(), slotId: 'morning' })"><Plus :size="18" /> 新增預約</button>
+      <div class="calendar-filter">
+        <label class="sr-only" for="calendar-venue">場地</label>
+        <el-select id="calendar-venue" v-model="venueId" class="venue-field" size="small" placeholder="選擇場地">
+          <el-option v-for="venue in activeVenues" :key="venue.id" :label="venue.name" :value="venue.id" />
+        </el-select>
+        <el-radio-group v-model="viewMode" class="view-switch" size="small" aria-label="日曆顯示模式">
+          <el-radio-button value="week">週</el-radio-button>
+          <el-radio-button value="month">月</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="period-control">
+        <button type="button" :aria-label="viewMode === 'week' ? '上一週' : '上個月'" @click="movePeriod(-1)"><CaretLeft :size="14" /></button>
+        <button class="today-button" type="button" @click="goToday">今天</button>
+        <strong>{{ periodTitle }}</strong>
+        <button type="button" :aria-label="viewMode === 'week' ? '下一週' : '下個月'" @click="movePeriod(1)"><CaretRight :size="14" /></button>
+      </div>
+      <button class="button-primary add-booking" type="button" :disabled="!venueId" @click="selectSlot({ date: todayInTaipei(), slotId: 'morning' })"><Plus :size="14" /> 新增預約</button>
     </section>
 
     <p v-if="operations.error" class="page-error" role="alert">{{ operations.error }}</p>
@@ -292,19 +299,34 @@ async function removeClosure() {
 </template>
 
 <style scoped>
-.calendar-filter { display: flex; min-height: 62px; align-items: center; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 16px; padding: 12px 18px; background: #fff; box-shadow: 0 8px 24px rgb(15 23 42 / .04); }
-.venue-field { width: 160px; }
-.venue-field :deep(.el-select) { width: 100%; }
-.venue-field :deep(.el-select__wrapper) { height: 36px; min-height: 36px; }
-.calendar-toolbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; margin-bottom: 18px; border: 1px solid transparent; border-radius: 16px; padding: 10px 18px; background: var(--surface); }
-.view-switch { justify-self: start; }
-.view-switch :deep(.el-radio-button:not(.is-active) .el-radio-button__inner) { background: var(--surface); }
-.period-control { display: flex; grid-column: 2; min-width: 0; align-items: center; justify-content: center; gap: 8px; }
-.period-control button { display: grid; min-width: 40px; height: 40px; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
+.admin-page.calendar-page { container-type: inline-size; padding-top: 0; }
+.calendar-toolbar {
+  --el-component-size: var(--el-component-size-small);
+  --el-border-radius-base: 6px;
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-sticky);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  margin-bottom: 10px;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: #fff;
+  box-shadow: 0 4px 8px rgb(15 23 42 / .04);
+}
+.calendar-filter { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.calendar-filter .venue-field { width: 112px; min-width: 0; }
+.view-switch { flex: none; }
+.period-control { display: flex; min-width: 0; align-items: center; justify-content: center; gap: 6px; }
+.period-control button { display: grid; min-width: 24px; height: 24px; place-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 0; background: #fff; color: var(--text); }
 .period-control button:hover { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; }
-.period-control .today-button { width: auto; padding-inline: 11px; font-size: .76rem; font-weight: 750; }
-.period-control strong { overflow: hidden; min-width: 160px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
-.add-booking { grid-column: 3; justify-self: end; }
+.period-control .today-button { padding-inline: 8px; font-size: 12px; font-weight: 700; }
+.period-control strong { min-width: 110px; font-size: 13px; text-align: center; white-space: nowrap; }
+.calendar-toolbar .add-booking { justify-self: end; min-height: 24px; gap: 4px; padding: 0 9px; border-radius: 6px; font-size: 12px; box-shadow: none; }
 .calendar-skeleton { height: 660px; }
 .page-error { border: 1px solid #fecaca; border-radius: 12px; padding: 12px 14px; background: #fef2f2; color: var(--danger); }
 .closure-summary { display: grid; margin-bottom: 18px; border-radius: var(--radius-control); padding: 14px; background: var(--surface-soft); }
@@ -313,21 +335,12 @@ async function removeClosure() {
 .slot-context-menu button { min-height: 40px; border: 0; border-radius: 8px; padding: 0 12px; font-size: .84rem; font-weight: 700; text-align: left; }
 .slot-context-menu button:not(.booking-removal) { background: transparent; color: #334155; }
 .slot-context-menu button:not(.booking-removal):is(:hover, :focus-visible) { background: #eff6ff; color: #1d4ed8; outline: none; }
-@media (max-width: 1100px) {
-  .calendar-toolbar { grid-template-columns: 1fr auto; }
-  .period-control { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
+@container (max-width: 680px) {
+  .calendar-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .period-control { grid-column: 1 / -1; grid-row: 2; }
   .add-booking { grid-column: 2; grid-row: 1; }
 }
-@media (max-width: 640px) {
-  .calendar-filter { padding-inline: 12px; }
-  .calendar-toolbar { grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; }
-  .venue-field { width: 100%; }
-  .view-switch { grid-column: 1; grid-row: 1; }
-  .view-switch :deep(.el-radio-button) { flex: 1; }
-  .view-switch :deep(.el-radio-button__inner) { width: 100%; }
-  .period-control { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; }
-  .period-control strong { min-width: 0; font-size: .82rem; }
+@container (max-width: 340px) {
   .period-control .today-button { display: none; }
-  .add-booking { grid-column: 2; grid-row: 1; justify-self: end; }
 }
 </style>

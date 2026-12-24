@@ -13,7 +13,7 @@ import {
   startOfWeek,
 } from 'date-fns'
 import { zhTW } from 'date-fns/locale'
-import { PhLockSimple as LockSimple } from '@phosphor-icons/vue'
+import { PhLockSimple as LockSimple, PhPlus as Plus } from '@phosphor-icons/vue'
 import { SLOTS, getBookingStatus, getBookingStatusCssVars } from '@/domain/constants'
 import { getHolidayInfo } from '@/domain/holidays'
 import { calculateVenuePrice, formatTwd } from '@/domain/pricing'
@@ -101,12 +101,18 @@ function visibleLabel(item) {
   return item.booking?.customer?.name || '已預約'
 }
 
+function bookingAmount(booking) {
+  if (booking?.finalTotal == null) return '—'
+  const amount = formatTwd(booking.finalTotal)
+  return booking.pricingIncomplete ? `試算 ${amount}` : amount
+}
+
 function accessibleLabel(day, item) {
   const date = format(day, 'M月d日')
   if (!item.entry) return `${date} ${item.slot.label} ${item.slot.time}，${formatTwd(priceFor(day, item.slot))}，新增預約`
   if (item.entry.kind === 'closure') return `${date} ${item.slot.label}，場次封鎖`
   if (item.entry.kind === 'placeholder') return `${date} ${item.slot.label}，假訂單`
-  return `${date} ${item.slot.label}，${statusFor(item).label}，${visibleLabel(item)}`
+  return `${date} ${item.slot.label}，${statusFor(item).label}，${visibleLabel(item)}，${bookingAmount(item.booking)}`
 }
 
 function itemNames(items = []) {
@@ -136,7 +142,9 @@ function openContextMenu(event, day, item) {
 <template>
   <div class="calendar-scroll" :aria-label="viewMode === 'week' ? '週預約行事曆' : '月預約行事曆'">
     <div :class="['calendar-grid', viewMode]">
-      <div v-for="weekday in weekdays" :key="weekday" class="weekday">週{{ weekday }}</div>
+      <template v-if="viewMode === 'month'">
+        <div v-for="weekday in weekdays" :key="weekday" class="weekday">週{{ weekday }}</div>
+      </template>
 
       <article
         v-for="day in days"
@@ -184,7 +192,7 @@ function openContextMenu(event, day, item) {
                   <div v-if="item.booking?.addOns?.length"><dt>附加項目</dt><dd>{{ itemNames(item.booking.addOns) }}</dd></div>
                   <div v-if="item.booking?.equipment?.length"><dt>器材</dt><dd>{{ itemNames(item.booking.equipment) }}</dd></div>
                   <div v-if="item.booking?.notes"><dt>備註</dt><dd>{{ item.booking.notes }}</dd></div>
-                  <div class="popover-total"><dt>總額</dt><dd>{{ formatTwd(item.booking?.finalTotal) }}</dd></div>
+                  <div class="popover-total"><dt>總額</dt><dd>{{ bookingAmount(item.booking) }}</dd></div>
                 </dl>
               </div>
 
@@ -198,24 +206,32 @@ function openContextMenu(event, day, item) {
                   @contextmenu.stop.prevent="openContextMenu($event, day, item)"
                 >
                   <template v-if="viewMode === 'week'">
-                    <div class="week-slot-heading">
-                      <span>{{ item.slot.label }} · {{ item.slot.time }}</span>
-                      <StatusBadge v-if="item.entry.kind === 'booking'" :status="item.booking?.status || item.entry.status" />
-                      <StatusBadge v-else-if="item.entry.kind === 'placeholder'" color="#6d28d9">假訂單</StatusBadge>
-                    </div>
-                    <strong class="event-name"><LockSimple v-if="item.entry.kind === 'closure'" :size="14" />{{ visibleLabel(item) }}</strong>
-                    <div v-if="item.booking" class="week-booking-meta">
-                      <span>{{ item.booking.customer?.phone || '未填電話' }}</span>
-                      <span>{{ item.booking.attendeeCount || 0 }} 人</span>
-                      <strong>{{ formatTwd(item.booking.finalTotal) }}</strong>
-                    </div>
-                    <small v-else>{{ item.entry.reason || (item.entry.kind === 'placeholder' ? '場次保留中' : '未填原因') }}</small>
+                    <span class="week-slot-heading">{{ item.slot.label }}<span>{{ item.slot.time }}</span></span>
+                    <strong class="event-name">
+                      <LockSimple v-if="item.entry.kind === 'closure'" :size="14" />
+                      <span v-else-if="item.entry.kind === 'booking'" class="event-dot"></span>
+                      {{ visibleLabel(item) }}
+                    </strong>
+                    <template v-if="item.entry.kind === 'booking'">
+                      <span v-if="item.booking" class="week-booking-meta">
+                        <span>{{ item.booking.customer?.phone || '未填電話' }}</span>
+                        <span>{{ item.booking.attendeeCount || 0 }} 人</span>
+                      </span>
+                      <span v-if="item.booking?.addOns?.length || item.booking?.equipment?.length" class="week-detail">
+                        {{ itemNames([...(item.booking.addOns || []), ...(item.booking.equipment || [])]) }}
+                      </span>
+                      <span class="week-booking-footer">
+                        {{ item.booking?.pricingIncomplete ? '目前試算' : '訂單總額' }}
+                        <strong>{{ item.booking?.finalTotal == null ? '—' : formatTwd(item.booking.finalTotal) }}</strong>
+                      </span>
+                    </template>
+                    <span v-else class="week-detail">{{ item.entry.reason || (item.entry.kind === 'placeholder' ? '場次保留中' : '未填原因') }}</span>
                   </template>
                   <template v-else>
                     <LockSimple v-if="item.entry.kind === 'closure'" :size="13" weight="bold" />
                     <span v-else class="event-dot"></span>
                     <strong>{{ visibleLabel(item) }}</strong>
-                    <StatusBadge v-if="item.entry.kind === 'booking'" :status="item.booking?.status || item.entry.status" />
+                    <span v-if="item.entry.kind === 'booking'" class="booking-amount">{{ bookingAmount(item.booking) }}</span>
                     <small v-else>{{ item.slot.label }}</small>
                   </template>
                 </button>
@@ -230,8 +246,15 @@ function openContextMenu(event, day, item) {
               @click="select(day, item)"
               @contextmenu.stop.prevent="openContextMenu($event, day, item)"
             >
-              <span v-if="viewMode === 'month'" class="available-time">{{ item.slot.time }}</span>
-              <span v-if="viewMode === 'month'" class="available-price">{{ formatTwd(priceFor(day, item.slot)) }}</span>
+              <template v-if="viewMode === 'week'">
+                <span class="week-slot-heading">{{ item.slot.label }}<span>{{ item.slot.time }}</span></span>
+                <Plus class="week-add" :size="16" aria-hidden="true" />
+                <span class="week-booking-footer">場地費<strong>{{ formatTwd(priceFor(day, item.slot)) }}</strong></span>
+              </template>
+              <template v-else>
+                <span class="available-time">{{ item.slot.time }}</span>
+                <span class="available-price">{{ formatTwd(priceFor(day, item.slot)) }}</span>
+              </template>
               <span class="sr-only">新增{{ item.slot.label }}預約</span>
             </button>
           </template>
@@ -267,22 +290,38 @@ function openContextMenu(event, day, item) {
 .calendar-slot.closure { border-color: #dbe3ed; background: #e9edf2; color: #64748b; }
 .calendar-slot.placeholder { border-color: #c4b5fd; background: #f5f3ff; color: #6d28d9; }
 .calendar-grid.month .calendar-slot > strong { overflow: hidden; font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
-.calendar-grid.month .calendar-slot.booking { padding-block: 2px; row-gap: 1px; grid-template-rows: 1fr 20px; }
-.calendar-grid.month .calendar-slot > .status-badge { grid-column: 2; justify-self: start; }
+.calendar-grid.month .calendar-slot.booking { align-content: center; grid-template-rows: 16px 15px; row-gap: 1px; line-height: 1.3; }
+.booking-amount { grid-column: 2; overflow: hidden; font-size: .7rem; font-weight: 600; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-grid.month .calendar-slot > small { grid-column: 2; overflow: hidden; color: currentColor; font-size: .62rem; opacity: .78; text-overflow: ellipsis; white-space: nowrap; }
 .event-dot { width: 6px; height: 6px; justify-self: center; border-radius: 50%; background: var(--booking-status-accent); }
-.calendar-grid.week .day-cell { min-height: 430px; padding: 11px; }
-.calendar-grid.week .day-heading { min-height: 34px; justify-content: flex-start; }
+.calendar-grid.week .day-cell { padding: 0; }
+.calendar-grid.week .day-heading { align-items: center; justify-content: center; min-height: 44px; border-bottom: 1px solid var(--line); background: #f8fafc; }
 .calendar-grid.week .day-heading time { font-size: .82rem; }
 .calendar-grid.week .day-cell.today .day-heading time { width: auto; padding-inline: 7px; border-radius: 7px; }
-.calendar-grid.week .day-slots { grid-auto-rows: 112px; }
-.calendar-grid.week .calendar-slot { display: grid; height: 112px; min-height: 112px; max-height: 112px; align-content: start; gap: 8px; overflow: hidden; padding: 10px; }
-.calendar-grid.week .calendar-slot.available { background: #f1f3f6; }
-.week-slot-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: currentColor; font-size: .66rem; font-weight: 700; }
-.event-name { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; }
-.week-booking-meta { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; color: currentColor; font-size: .68rem; opacity: .85; }
-.week-booking-meta strong { grid-column: 1 / -1; margin-top: 2px; font-size: .78rem; opacity: 1; }
-.calendar-grid.week .calendar-slot > small { overflow: hidden; color: currentColor; font-size: .7rem; opacity: .82; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-grid.week .day-slots { grid-auto-rows: 124px; gap: 8px; padding: 8px; }
+.calendar-grid.week .calendar-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 16px 20px 16px 16px 24px;
+  row-gap: 4px;
+  padding: 7px 9px;
+  font-size: .7rem;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.calendar-grid.week .calendar-slot.available { color: var(--text-soft); background: #f8fafc; border-color: #e9eef4; }
+.week-add { grid-row: 2 / 5; place-self: center; color: #94a3b8; }
+.calendar-grid.week .calendar-slot.available:is(:hover, :focus-visible) { color: var(--accent); background: #eff6ff; }
+.calendar-slot.available:is(:hover, :focus-visible) .week-add { color: inherit; }
+.week-slot-heading, .week-booking-meta, .week-booking-footer { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.week-slot-heading { font-weight: 650; }
+.event-name, .week-booking-meta > :first-child, .week-detail, .week-booking-footer strong { overflow: hidden; text-overflow: ellipsis; }
+.event-name { font-size: .86rem; line-height: 20px; }
+.event-name svg, .event-name .event-dot { display: inline-block; margin-right: 5px; vertical-align: middle; }
+.week-booking-meta, .week-detail { opacity: .9; }
+.week-booking-footer { grid-row: 5; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding-top: 4px; font-size: .65rem; }
+.week-booking-footer strong { font-size: .8rem; line-height: 18px; }
 .popover-detail { display: grid; gap: 12px; color: #334155; }
 .popover-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .popover-heading > strong { overflow: hidden; color: #1e293b; font-size: .92rem; text-overflow: ellipsis; white-space: nowrap; }
