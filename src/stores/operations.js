@@ -2,7 +2,6 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
   createClosure,
-  createPlaceholder,
   deleteCatalogItem,
   deleteCalendarOverride,
   deleteClosure,
@@ -130,14 +129,6 @@ export const useOperationsStore = defineStore('operations', () => {
     })
   }
 
-  async function addPlaceholder(payload, actor) {
-    return run(async () => {
-      const saved = await createPlaceholder(payload, actor)
-      occupancies.value.push(saved)
-      return saved
-    })
-  }
-
   async function removePlaceholder(id) {
     return run(async () => {
       await deletePlaceholder(id)
@@ -185,7 +176,6 @@ export const useOperationsStore = defineStore('operations', () => {
     persistCatalog,
     removeCatalogItem,
     addClosure,
-    addPlaceholder,
     removeClosure,
     removePlaceholder,
     loadOverrides,

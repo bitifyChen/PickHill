@@ -33,6 +33,13 @@ describe('場地價格', () => {
 })
 
 describe('訂單加總與價格快照', () => {
+  it('每人報價乘上人數，舊版整筆議價不重算', () => {
+    const item = { pricingMode: 'quote', billingUnit: 'perPerson', quotedAmount: 350 }
+    const calculate = line => calculateOrderPricing({ venuePrice: 3750, attendeeCount: 4, selectedAddOns: [line] })
+    expect(calculate(item)).toMatchObject({ finalTotal: 5150, addOns: [{ subtotal: 1400 }] })
+    expect(calculate({ ...item, quoteUnit: 'perBooking' }).finalTotal).toBe(4100)
+  })
+
   it('加總每筆、每人與器材數量', () => {
     const total = calculateOrderPricing({
       venuePrice: 3750,

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { PhMagnifyingGlass as MagnifyingGlass, PhTrash as Trash } from '@phosphor-icons/vue'
+import { adminMobileQuery, useMediaQuery } from '@/composables/useMediaQuery'
 import DynamicForm from './DynamicForm.vue'
 
 const props = defineProps({
@@ -22,7 +23,13 @@ const props = defineProps({
 const emit = defineEmits(['update:filters', 'edit', 'remove', 'page-change'])
 const currentPage = ref(1)
 const pageSize = ref(10)
+const mobile = useMediaQuery(adminMobileQuery)
+const filtersOpen = ref(false)
+const expanded = ref(null)
+const list = ref(null)
 const table = ref(null)
+const activeCount = computed(() => props.search.slice(1).filter(field => props.filters[field.name]).length)
+
 const searchDraft = ref({ ...props.filters })
 const searchDefaults = computed(() => Object.fromEntries(props.search.map((field) => [field.name, field.default ?? ''])))
 const searchDisplayFields = computed(() => props.search.map((field) => {
@@ -62,6 +69,8 @@ watch(() => props.data.length, () => {
 })
 
 watch([currentPage, pageSize, () => props.filters], () => {
+  expanded.value = null
+  list.value?.scrollTo(0, 0)
   table.value?.setScrollTop(0)
 }, { deep: true, flush: 'post' })
 
@@ -79,6 +88,7 @@ function updateFilters(value) {
 }
 
 function submitSearch() {
+  filtersOpen.value = false
   emit('update:filters', { ...searchDraft.value })
 }
 
@@ -111,7 +121,20 @@ function changePageSize(size) {
 
 <template>
   <section class="dynamic-table-shell">
-    <div v-if="search.length" class="dynamic-table-search" @keydown.enter.prevent="submitSearch">
+    <div v-if="mobile && search.length" class="phone-search" @keydown.enter.prevent="submitSearch">
+      <el-input v-model="searchDraft.query" clearable :placeholder="search[0].placeholder" :aria-label="search[0].label" @clear="submitSearch" />
+      <button v-if="search.length > 1" type="button" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">篩選{{ activeCount || '' }}</button>
+      <button type="button" class="find" @click="submitSearch">搜尋</button>
+      <slot v-if="!filtersOpen" name="shortcuts" :draft="searchDraft" />
+      <div v-if="filtersOpen" class="advanced">
+        <DynamicForm :model-value="searchDraft" :fields="search.slice(1)" :columns="1" @update:model-value="updateFilters" />
+        <div>
+          <button type="button" @click="resetSearch(); filtersOpen = false">清除條件</button>
+          <button type="button" class="find" @click="submitSearch">套用篩選</button>
+        </div>
+      </div>
+    </div>
+    <div v-else-if="search.length" class="dynamic-table-search" @keydown.enter.prevent="submitSearch">
       <DynamicForm size="small" :model-value="searchDraft" :fields="searchDisplayFields" :columns="search.length" @update:model-value="updateFilters" />
       <div class="search-actions">
         <el-button size="small" type="danger" plain round :disabled="isSearchEmpty" @click="resetSearch"><Trash :size="13" />清除</el-button>
@@ -122,7 +145,15 @@ function changePageSize(size) {
     <div class="dynamic-table-card">
       <div v-if="$slots.tableExtensions" class="table-extensions"><slot name="tableExtensions" /></div>
 
-      <div class="dynamic-table-body">
+      <div v-if="mobile && $slots.mobile" ref="list" v-loading="loading" class="phone-list">
+        <p v-if="!loading && !tableData.length" class="phone-empty">{{ emptyText }}</p>
+        <article v-for="row in tableData" :key="row[rowKey]" class="phone-item">
+          <slot name="mobile" :row="row" />
+          <button v-if="$slots.actions" type="button" class="more" aria-label="更多操作" :aria-expanded="expanded === row[rowKey]" @click="expanded = expanded === row[rowKey] ? null : row[rowKey]">•••</button>
+          <div v-if="expanded === row[rowKey]" class="phone-actions"><slot name="actions" :row="row" /></div>
+        </article>
+      </div>
+      <div v-else class="dynamic-table-body">
         <el-table
           ref="table"
           v-loading="loading"
@@ -171,7 +202,8 @@ function changePageSize(size) {
         :current-page="currentPage"
         :page-size="pageSize"
         :page-sizes="paginationConfig.pageSizes || [10, 20, 50]"
-        :layout="paginationConfig.layout || 'sizes, prev, pager, next, jumper'"
+        :pager-count="mobile ? 5 : 7"
+        :layout="mobile ? 'prev, pager, next' : paginationConfig.layout || 'sizes, prev, pager, next, jumper'"
         :total="totalCount"
         @update:current-page="changePage"
         @update:page-size="changePageSize"
@@ -220,5 +252,43 @@ function changePageSize(size) {
   .dynamic-table-pagination { overflow-x: auto; gap: 8px; }
   .dynamic-table-count { display: none; }
   .dynamic-table-pagination :deep(.el-pagination__sizes), .dynamic-table-pagination :deep(.el-pagination__jump) { display: none; }
+}
+.phone-list { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 0 6px; }
+.phone-empty { color: #55667d; text-align: center; padding: 24px 12px; }
+.phone-search { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; flex: none; max-height: 70%; overflow-y: auto; }
+.phone-search :deep(.el-input__inner) { font-size: 16px; }
+.phone-search > .el-input { flex: 1; min-width: 0; }
+.phone-search button { min-height: 44px; border: 1px solid #dbe3ed; border-radius: 10px; background: #fff; color: #334155; padding: 0 12px; font-size: 14px; font-weight: 650; }
+.phone-search .find { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.advanced { width: 100%; padding: 12px; background: white; border-radius: 12px; }
+.advanced :deep(.dynamic-form-grid) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 10px; }
+.advanced :deep(.el-form-item) { grid-column: auto !important; margin-bottom: 10px; min-width: 0; }
+.advanced :deep(.el-form-item:last-child:nth-child(odd)) { grid-column: 1 / -1 !important; }
+.advanced :deep(.el-form-item__content) { grid-template-columns: minmax(0,1fr); }
+.advanced :deep(.el-date-editor .el-input__wrapper) { padding-inline: 6px; }
+.advanced :deep(.el-date-editor .el-input__inner) { font-size: 14px; }
+.advanced > div { display: flex; justify-content: space-between; }
+.phone-item { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 44px; margin-bottom: 9px; border: 1px solid var(--line); border-radius: 14px; background: white; box-shadow: 0 3px 6px #24365305; }
+.phone-item .more { align-self: start; margin-top: 4px; min-height: 44px; border: 0; color: #475569; background: transparent; }
+.more[aria-expanded=true] { color: var(--accent); }
+.phone-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-height: 48px; border-top: 1px solid var(--line); padding-inline: 14px; }
+.phone-actions :deep(.el-button) { min-height: 44px; min-width: 54px; }
+.phone-item :deep(.summary) { display: grid; text-align: left; font-size: 14px; color: #475569; border: 0; background: none; gap: 6px; padding: 13px 0 13px 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.phone-item :deep(.summary > span) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.phone-item :deep(.summary strong) { color: #182743; font-size: 16px; }
+.phone-item :deep(.summary small) { font-size: 13px; }
+@media(max-width:900px) {
+  .dynamic-table-card { background: none; box-shadow: none; border: 0; border-radius: 0; }
+  .table-extensions { padding: 0 0 8px; min-height: auto; border: 0; }
+  .dynamic-table-pagination { min-height: 38px; background: none; border: 0; padding: 0; gap: 4px; }
+  .dynamic-table-count { display: flex; padding-inline: 4px; gap: 4px; }
+  .dynamic-table-pagination :deep(.el-pagination) { --el-pagination-item-gap: 3px; }
+  .dynamic-table-pagination :deep(button), .dynamic-table-pagination :deep(.el-pager li) { height: 34px; min-width: 30px; }
+}
+@media(max-width:370px) {
+  .dynamic-table-count span { display:none; }
+  .dynamic-table-count strong::after { content: ' 筆'; }
+  .advanced :deep(.dynamic-form-grid) { grid-template-columns: minmax(0,1fr); }
+  .dynamic-table-pagination :deep(.el-pagination) { --el-pagination-item-gap: 1px; }
 }
 </style>

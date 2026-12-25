@@ -92,6 +92,7 @@ function openEdit(item) {
 
 async function save() {
   if (!form.name?.trim()) return
+  if (editingItem.value?.active && !form.active && !await confirmDisable(editingItem.value)) return
   const payload = {
     ...form,
     name: form.name.trim(),
@@ -103,7 +104,22 @@ async function save() {
   modalOpen.value = false
 }
 
+async function confirmDisable(item) {
+  const impact = props.kind === 'venues' ? '停用後不能新增預約或改期至此場地。' : '停用後無法再新增選用此項目。'
+  return ElMessageBox.confirm(item.name + '｜' + impact + '既有訂單會保留。', '確認停用', {
+    type: 'warning', cancelButtonText: '取消', confirmButtonText: '停用', closeOnClickModal: false,
+  }).then(() => true, () => false)
+}
+
+function itemPrice(item) {
+  if (props.kind === 'venues') return '標準場次 ' + formatTwd(item.standardPrice)
+  if (props.kind === 'equipment') return formatTwd(item.unitPrice) + ' / ' + item.chargeLabel
+  const unit = item.billingUnit === 'perPerson' ? '每人' : '每筆'
+  return unit + ' · ' + (item.pricingMode === 'quote' ? '討論後報價' : formatTwd(item.unitPrice))
+}
+
 async function toggle(item) {
+  if (item.active && !await confirmDisable(item)) return
   await operations.persistCatalog(props.kind, { ...item, active: !item.active }, auth.user)
 }
 
@@ -149,6 +165,12 @@ watch(() => props.kind, () => operations.loadCatalogs())
       :empty-text="`尚未建立${definition.singular}。`"
     >
       <template #tableExtensions><button class="button-primary catalog-add-button" type="button" @click="openCreate"><Plus :size="17" /> 新增{{ definition.singular }}</button></template>
+      <template #mobile="{ row }">
+        <button type="button" class="summary" @click="openEdit(row)">
+          <span><strong>{{ row.name }}</strong><StatusBadge :type="row.active ? 'success' : 'info'">{{ row.active ? '使用中' : '已停用' }}</StatusBadge></span>
+          <span>{{ itemPrice(row) }}</span>
+        </button>
+      </template>
       <template #status="{ row }"><StatusBadge :type="row.active ? 'success' : 'info'">{{ row.active ? '使用中' : '已停用' }}</StatusBadge></template>
       <template #actions="{ row }">
         <el-button type="primary" link @click="openEdit(row)">編輯</el-button>

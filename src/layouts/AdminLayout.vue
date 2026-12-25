@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   PhArrowSquareOut as ArrowSquareOut,
@@ -7,6 +7,7 @@ import {
   PhClipboardText as ClipboardText,
   PhForkKnife as ForkKnife,
   PhList as List,
+  PhPlus as Plus,
   PhSidebarSimple as SidebarSimple,
   PhSignOut as SignOut,
   PhSlidersHorizontal as SlidersHorizontal,
@@ -16,15 +17,36 @@ import {
   PhUsers as Users,
   PhX as X,
 } from '@phosphor-icons/vue'
+import { adminMobileQuery, useMediaQuery } from '@/composables/useMediaQuery'
+import { useOperationsStore } from '@/stores/operations'
 import { useAuthStore } from '@/stores/auth'
 import { siteConfig } from '@/config/site'
 
 const auth = useAuthStore()
+const operations = useOperationsStore()
+const noVenue = computed(() => route.name === 'admin-calendar' && !operations.venues.some(venue => venue.active))
 const route = useRoute()
 const router = useRouter()
 const mobileOpen = ref(false)
-const sidebarCollapsed = ref(false)
+const newRequest = ref(false)
+provide('newBookingRequest', newRequest)
 
+async function requestBooking() {
+  if (route.name !== 'admin-calendar' && await router.push('/admin/calendar')) return
+  newRequest.value = true
+}
+
+const sidebarCollapsed = ref(window.matchMedia('(max-width: 1450px)').matches)
+try {
+  const saved = localStorage.getItem('pickhill-sidebar')
+  if (saved) sidebarCollapsed.value = saved === 'compact'
+} catch { /* 私密瀏覽沿用螢幕寬度 */ }
+watch(sidebarCollapsed, compact => {
+  try { localStorage.setItem('pickhill-sidebar', compact ? 'compact' : 'full') } catch { /* 略過偏好儲存 */ }
+})
+
+const mobileLayout = useMediaQuery(adminMobileQuery)
+watch(mobileLayout, () => { mobileOpen.value = false })
 const links = computed(() => [
   { to: '/admin/calendar', label: '預約月曆', icon: CalendarBlank, show: true },
   { to: '/admin/orders', label: '訂單管理', icon: ClipboardText, show: true },
@@ -56,7 +78,7 @@ async function logout() {
 
 <template>
   <div v-if="auth.isAuthenticated" :class="['admin-shell', { 'sidebar-collapsed': sidebarCollapsed }]">
-    <aside :class="['admin-sidebar', { open: mobileOpen }]">
+    <aside :aria-hidden="mobileLayout && !mobileOpen" :inert="mobileLayout && !mobileOpen" :class="['admin-sidebar', { open: mobileOpen }]">
       <div class="sidebar-glow" aria-hidden="true"></div>
       <div class="sidebar-brand">
         <span class="brand-mark" aria-hidden="true">PH</span>
@@ -81,7 +103,7 @@ async function logout() {
 
     <div v-if="mobileOpen" class="sidebar-backdrop" @click="mobileOpen = false"></div>
 
-    <div class="admin-main">
+    <div class="admin-main" :inert="mobileOpen">
       <header class="admin-topbar">
         <div class="topbar-leading">
           <button class="mobile-menu" type="button" aria-label="開啟選單" @click="mobileOpen = true"><List :size="21" /></button>
@@ -109,6 +131,12 @@ async function logout() {
           </Transition>
         </RouterView>
       </div>
+      <nav class="mobile-tabs" aria-label="快速操作">
+        <RouterLink to="/admin/calendar"><CalendarBlank :size="21" />預約月曆</RouterLink>
+        <RouterLink to="/admin/orders"><ClipboardText :size="21" />訂單管理</RouterLink>
+        <button type="button" class="quick-create" :disabled="noVenue" @click="requestBooking"><Plus :size="21" />新增預約</button>
+        <button type="button" :class="{ active: route.meta.adminOnly || route.meta.ownerOnly }" @click="mobileOpen = true"><List :size="21" />更多</button>
+      </nav>
     </div>
   </div>
 </template>
@@ -208,5 +236,21 @@ async function logout() {
   .frontend-link { padding: 0; }
   .admin-content { padding: 0 14px 18px; }
   :deep(.admin-page) { padding-top: 14px; }
+}
+
+.mobile-tabs { display: none; }
+@media (max-width: 900px) {
+  .admin-topbar { height: 56px; }
+  .admin-content { padding: 0 12px 10px; }
+  .mobile-tabs { display: grid; flex: none; grid-template-columns: repeat(4,1fr); background: white; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  .mobile-tabs > * { display: flex; gap: 2px; flex-direction: column; align-items: center; justify-content: center; height: 58px; font-size: 12px; font-weight: 650; color: #56657d; background: transparent; border: 0; }
+  .mobile-tabs .router-link-active, .mobile-tabs .active { color: #1d4ed8; background: #eff6ff; }
+  .mobile-tabs .quick-create { color: #1d4ed8; }
+  .quick-create:disabled { opacity: .45; }
+  .quick-create svg { border-radius: 6px; color: white; background: #2563eb; }
+}
+@media (max-height: 500px) {
+  .admin-topbar { height: 46px; }
+  .mobile-tabs > * { flex-direction: row; height: 42px; gap: 6px; }
 }
 </style>

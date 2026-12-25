@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
+export const adminMobileQuery = '(max-width: 900px)'
 export const mobileLayoutQuery = '(max-width: 767px), (max-height: 500px) and (pointer: coarse)'
 
 export function useMediaQuery(query) {

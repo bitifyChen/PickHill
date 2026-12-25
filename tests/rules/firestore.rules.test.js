@@ -32,6 +32,7 @@ const memberData = (uid, role, extra = {}) => ({
 async function seedProfiles() {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore()
+    await setDoc(doc(db, 'venues/forest-court'), { active: true })
     await setDoc(doc(db, 'adminMembers', memberEmail('admin-1')), { role: 'admin', active: true, owner: true })
     await setDoc(doc(db, 'adminMembers', memberEmail('staff-1')), { role: 'staff', active: true, owner: false })
     await setDoc(doc(db, 'adminMembers', memberEmail('disabled-1')), { role: 'staff', active: false, owner: false })
@@ -150,6 +151,13 @@ describe('訂單與 occupancy', () => {
     create.set(ref, order)
     create.set(lock, entry)
     create.set(marker, { state: 'booked' })
+    await testEnv.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'venues/forest-court'), { active: false }))
+    const disabled = writeBatch(db)
+    disabled.set(ref, order)
+    disabled.set(lock, entry)
+    disabled.set(marker, { state: 'booked' })
+    await assertFails(disabled.commit())
+    await testEnv.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(), 'venues/forest-court'), { active: true }))
     await assertSucceeds(create.commit())
     const nextKey = slotId.replace('12--', '13--')
     const move = writeBatch(db)
@@ -183,7 +191,22 @@ describe('訂單與 occupancy', () => {
       const batch = writeBatch(db)
       batch.set(slot, entry)
       batch.set(marker, { state })
-      await assertSucceeds(batch.commit())
+      if (kind === 'placeholder') {
+        await assertFails(batch.commit())
+        // 舊保留場次只能解除，不能再新增。
+        await testEnv.withSecurityRulesDisabled(async (context) => {
+          const seed = context.firestore()
+          await setDoc(doc(seed, 'occupancies', slotId), entry)
+          await setDoc(doc(seed, 'publicCalendar', slotId), { state })
+        })
+        const staff = googleContext('staff-1')
+        const clearByStaff = writeBatch(staff)
+        clearByStaff.delete(doc(staff, 'occupancies', slotId))
+        clearByStaff.delete(doc(staff, 'publicCalendar', slotId))
+        await assertFails(clearByStaff.commit())
+      } else {
+        await assertSucceeds(batch.commit())
+      }
       await assertFails(updateDoc(marker, { reason: '內部備註' }))
       await assertFails(updateDoc(marker, { state: state === 'booked' ? 'contact' : 'booked' }))
       await assertFails(deleteDoc(marker))
@@ -293,6 +316,11 @@ describe('訂單與 occupancy', () => {
     await assertFails(confirmPayment({ ...payment, time: '24:00' }))
     await assertFails(confirmPayment({ ...payment, lastFive: '' }))
     await assertSucceeds(confirmPayment(payment))
+    await assertFails(updateDoc(currentRef, { ...edited, attendeeCount: 55 }))
+    await assertFails(updateDoc(currentRef, { ...edited, equipment: [{ name: '球拍', quantity: 1 }] }))
+    await assertFails(updateDoc(doc(googleContext('admin-1'), 'bookings/current'), {
+      updatedBy: 'admin-1', updatedAt: Timestamp.now(), manualTotal: 3800, finalTotal: 3800, overrideReason: '測試調價',
+    }))
     const batch = writeBatch(db)
     batch.update(currentRef, { ...edited, status: 'completed' })
     batch.update(doc(db, 'occupancies', slotId), { status: 'completed' })

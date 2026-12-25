@@ -1,30 +1,20 @@
 <script setup>
-import { onBeforeUnmount, watch } from 'vue'
+import { ref } from 'vue'
+import { useAdminDialog } from '@/composables/useAdminDialog'
 import { PhX as X } from '@phosphor-icons/vue'
 
 const props = defineProps({ open: Boolean, title: { type: String, default: '' } })
 const emit = defineEmits(['close'])
 
-function onKeydown(event) {
-  if (event.key === 'Escape' && props.open) emit('close')
-}
-
-watch(() => props.open, (open) => {
-  document.body.style.overflow = open ? 'hidden' : ''
-}, { immediate: true })
-
-window.addEventListener('keydown', onKeydown)
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown)
-  document.body.style.overflow = ''
-})
+const panel = ref(null)
+const onKeydown = useAdminDialog(() => props.open, panel, () => emit('close'))
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="modal">
       <div v-if="open" class="modal-backdrop" role="presentation" @mousedown.self="$emit('close')">
-        <section class="modal-panel" role="dialog" aria-modal="true" :aria-label="title">
+        <section ref="panel" tabindex="-1" class="modal-panel" role="dialog" aria-modal="true" :aria-label="title" @keydown="onKeydown">
           <header><h2>{{ title }}</h2><button type="button" aria-label="關閉" @click="$emit('close')"><X :size="20" /></button></header>
           <div class="modal-body"><slot /></div>
           <footer v-if="$slots.footer"><slot name="footer" /></footer>
@@ -60,5 +50,11 @@ onBeforeUnmount(() => {
 .modal-enter-active .modal-panel, .modal-leave-active .modal-panel { transition: transform .22s cubic-bezier(.16,1,.3,1); }
 .modal-enter-from, .modal-leave-to { opacity: 0; }
 .modal-enter-from .modal-panel, .modal-leave-to .modal-panel { transform: translateY(14px) scale(.98); }
+@media(max-width: 640px) {
+  .modal-backdrop { align-items: end; padding: 0; }
+  .modal-panel { width: 100%; max-height: 92dvh; border-radius: 20px 20px 0 0; overscroll-behavior: contain; }
+  .modal-panel > header { padding-block: 12px; }
+  .modal-panel > footer { position: sticky; bottom: 0; background: white; padding-bottom: max(14px,env(safe-area-inset-bottom)); }
+}
 </style>
 

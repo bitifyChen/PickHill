@@ -1,3 +1,4 @@
+import { paymentState, quotePending } from '@/domain/bookingPayments'
 import { siteConfig } from '@/config/site'
 import { getBookingPayment } from '@/config/bookingPayment'
 import { BOOKING_STATUSES, SLOTS } from '@/domain/constants'
@@ -11,9 +12,6 @@ const pageInset = 28
 const columns = ['項目', '單價', '數量', '小計']
 
 const money = (value) => Number.isFinite(value) ? formatTwd(value) : '未記錄'
-const quotePending = (item) => item.pricingMode === 'quote' &&
-  (item.quotedAmount === '' || item.quotedAmount == null)
-
 function detailRow(name, price, quantity, subtotal, category) {
   return [
     { stack: [
@@ -29,10 +27,10 @@ function detailRow(name, price, quantity, subtotal, category) {
 function extraRows(booking) {
   const rows = []
   for (const item of booking.addOns || []) {
-    const perPerson = item.billingUnit === 'perPerson'
+    const perPerson = item.pricingMode === 'quote' ? item.quoteUnit === 'perPerson' : item.billingUnit === 'perPerson'
     rows.push(detailRow(
       item.name,
-      item.pricingMode === 'quote' ? '議價' : money(item.unitPrice),
+      item.pricingMode === 'quote' ? (quotePending(item) ? '議價' : money(item.quotedAmount)) : money(item.unitPrice),
       perPerson ? `${booking.attendeeCount} 人` : '1 筆',
       quotePending(item) ? '待報價' : money(item.subtotal),
       '附加服務',
@@ -77,18 +75,14 @@ function detailTable(title, rows, topMargin = 0) {
   }
 }
 
-function paymentSummary(booking, pendingPricing, canPay) {
-  if (booking.status === 'void') return ['訂單原總額', '此訂單已作廢。']
-  if (pendingPricing) {
-    return ['目前試算', '部分項目仍待報價。']
-  }
-  if (!Number.isFinite(booking.finalTotal)) return ['訂單總額', '請先向森丘確認付款金額。']
-  if (booking.finalTotal === 0) return ['訂單總額', '此訂單無須付款。']
-  if (booking.payment?.amount >= booking.finalTotal) {
-    return ['訂單總額', '已確認全額到帳。']
-  }
-  if (canPay) return ['應付總額', '請依應付總額一次匯款。']
-  return ['訂單總額', '請與森丘核對付款紀錄。']
+const summaries = {
+  void: ['訂單原總額', '此訂單已作廢。'],
+  quote: ['目前試算', '部分項目仍待報價。'],
+  free: ['訂單總額', '此訂單無須付款。'],
+  paid: ['訂單總額', '已確認全額到帳。'],
+  due: ['應付總額', '請依應付總額一次匯款。'],
+  overdue: ['訂單總額', '已超過付款期限，請先聯繫森丘確認場次。'],
+  review: ['訂單總額', '請與森丘核對付款紀錄。'],
 }
 
 function transferDetails(bookingPayment) {
@@ -114,20 +108,12 @@ function transferDetails(bookingPayment) {
   ]
 }
 
-function paymentState(booking) {
-  const pendingPricing = booking.pricingIncomplete ||
-    [...(booking.addOns || []), ...(booking.equipment || [])].some(quotePending)
-  const canPay = !pendingPricing && booking.status !== 'void' && !booking.payment && !booking.paidAt &&
-    Number.isFinite(booking.finalTotal) && booking.finalTotal > 0
-  return { pendingPricing, canPay }
-}
-
 export function buildBookingPdf(booking, payment) {
   const paidAmount = booking.payment?.amount ?? 0
   const slot = SLOTS.find(({ id }) => id === booking.slotId)
   const status = BOOKING_STATUSES[booking.status]
-  const { pendingPricing, canPay } = paymentState(booking)
-  const [totalLabel, paymentText] = paymentSummary(booking, pendingPricing, canPay)
+  const { canPay, due, kind } = paymentState(booking)
+  const [totalLabel, paymentText] = summaries[kind]
   const transfers = canPay ? transferDetails(payment) : []
   const extras = extraRows(booking)
   const venuePrice = money(booking.venueCalculatedPrice)
@@ -202,7 +188,7 @@ export function buildBookingPdf(booking, payment) {
           { width: '*', stack: [
             { text: transfers.length ? '匯款資訊' : '付款資訊', fontSize: 12, color: accent, margin: [0, 0, 0, 5] },
             { text: paymentText, fontSize: 9, color: muted },
-            ...(canPay && booking.paymentDeadline ? [{ text: `付款期限  ${booking.paymentDeadline}`, color: accent, margin: [0, 5, 0, 0] }] : []),
+            ...((canPay || kind === 'overdue') && due ? [{ text: `付款期限  ${due.label}`, color: accent, margin: [0, 5, 0, 0] }] : []),
             ...transfers,
             ...(contact ? [contact] : []),
           ] },

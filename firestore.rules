@@ -67,10 +67,14 @@ service cloud.firestore {
     function validPaymentUpdate(previous, next) {
       let existing = previous.get('payment', null);
       let payment = next.get('payment', null);
-      return payment == existing
+      let locked = existing != null || previous.get('paidAt', null) != null;
+      return (!locked || !next.diff(previous).affectedKeys().hasAny([
+          'finalTotal', 'calculatedSubtotal', 'manualTotal', 'overrideReason', 'pricingIncomplete',
+          'attendeeCount', 'addOns', 'equipment', 'venueCalculatedPrice'
+        ])) && (payment == existing
         ? next.get('paidAt', null) == previous.get('paidAt', null)
         : existing == null && next.status != 'void' && !next.pricingIncomplete &&
-          validPayment(payment) && payment.amount == next.finalTotal && next.paidAt == payment.confirmedAt;
+          validPayment(payment) && payment.amount == next.finalTotal && next.paidAt == payment.confirmedAt);
     }
 
     function validBooking(data) {
@@ -148,19 +152,6 @@ service cloud.firestore {
           'kind', 'venueId', 'date', 'slotId', 'reason', 'createdAt', 'createdBy'
         ]) &&
         data.kind == 'closure' &&
-        data.venueId is string &&
-        data.date is string &&
-        data.slotId in ['morning', 'afternoon', 'evening'] &&
-        data.reason is string &&
-        data.createdAt is timestamp &&
-        data.createdBy is string;
-    }
-
-    function validPlaceholder(data) {
-      return data.keys().hasOnly([
-          'kind', 'venueId', 'date', 'slotId', 'reason', 'createdAt', 'createdBy'
-        ]) &&
-        data.kind == 'placeholder' &&
         data.venueId is string &&
         data.date is string &&
         data.slotId in ['morning', 'afternoon', 'evening'] &&
@@ -264,10 +255,14 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function enabledVenue(data) {
+      return getAfter(/databases/$(database)/documents/venues/$(data.venueId)).data.active == true;
+    }
+
     match /bookings/{bookingId} {
       allow read: if isStaff();
       allow create: if isStaff() && validBooking(request.resource.data) &&
-        request.resource.data.createdBy == request.auth.uid &&
+        enabledVenue(request.resource.data) && request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.get('payment', null) == null && request.resource.data.get('paidAt', null) == null &&
         (isAdmin() || request.resource.data.manualTotal == null) &&
         validBookingOccupancyAfter(request.resource.data, bookingId);
@@ -275,6 +270,9 @@ service cloud.firestore {
         request.resource.data.createdBy == resource.data.createdBy &&
         request.resource.data.createdAt == resource.data.createdAt &&
         request.resource.data.updatedBy == request.auth.uid &&
+        (request.resource.data.status == 'void' ||
+          (resource.data.status != 'void' && occupancyId(resource.data) == occupancyId(request.resource.data)) ||
+          enabledVenue(request.resource.data)) &&
         validPaymentUpdate(resource.data, request.resource.data) &&
         preservesVenueSnapshot(resource.data, request.resource.data) &&
         (isAdmin() || (
@@ -333,7 +331,7 @@ service cloud.firestore {
           request.resource.data.get('bookingId', '') == resource.data.get('bookingId', ''))
       ) && (
         (isStaff() && validBookingOccupancy(request.resource.data) && matchesActiveBooking(request.resource.data)) ||
-        (isAdmin() && (validClosure(request.resource.data) || validPlaceholder(request.resource.data)))
+        (isAdmin() && validClosure(request.resource.data))
       );
       allow delete: if (resource.data.venueId != 'forest-court' || calendarMatches(slotKey, 'hidden')) &&
         ((isAdmin() && resource.data.kind in ['closure', 'placeholder']) ||

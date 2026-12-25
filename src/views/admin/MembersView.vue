@@ -89,6 +89,12 @@ async function toggleMember(member) {
       <template #tableExtensions>
         <button type="button" class="button-primary" :disabled="saving" @click="beginAdd"><Plus :size="18" /> 新增成員</button>
       </template>
+      <template #mobile="{ row }">
+        <div class="summary">
+          <strong>{{ row.email }}</strong>
+          <span>{{ row.owner ? '專案擁有者' : row.role === 'admin' ? '管理員' : '工作人員' }}<StatusBadge :type="row.active ? 'success' : 'info'">{{ row.active ? '已啟用' : '已停用' }}</StatusBadge></span>
+        </div>
+      </template>
       <template #active="{ row }">
         <StatusBadge :color="row.active ? '#047857' : '#64748b'">{{ row.active ? '已啟用' : '已停用' }}</StatusBadge>
       </template>

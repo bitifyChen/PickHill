@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import StatusBadge from './StatusBadge.vue'
 import {
   eachDayOfInterval,
@@ -17,9 +17,14 @@ import { PhLockSimple as LockSimple, PhPlus as Plus } from '@phosphor-icons/vue'
 import { SLOTS, getBookingStatus, getBookingStatusCssVars } from '@/domain/constants'
 import { getHolidayInfo } from '@/domain/holidays'
 import { calculateVenuePrice, formatTwd } from '@/domain/pricing'
-import { todayInTaipei } from '@/domain/bookingPayments'
+import { paymentState, todayInTaipei } from '@/domain/bookingPayments'
 
+import { useMediaQuery } from '@/composables/useMediaQuery'
+
+const canHover = useMediaQuery('(hover: hover) and (pointer: fine)')
+const root = ref(null)
 const props = defineProps({
+  mobile: Boolean,
   focusDate: { type: Date, required: true },
   viewMode: { type: String, default: 'month' },
   bookings: { type: Array, default: () => [] },
@@ -27,12 +32,16 @@ const props = defineProps({
   overrides: { type: Array, default: () => [] },
   standardPrice: { type: Number, default: 0 },
 })
-const emit = defineEmits(['select', 'context'])
+const emit = defineEmits(['select', 'context', 'focus-day'])
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-const today = parseISO(todayInTaipei())
+const now = ref(new Date())
+const clock = setInterval(() => { now.value = new Date() }, 30000)
+onBeforeUnmount(() => clearInterval(clock))
+const today = computed(() => parseISO(todayInTaipei(now.value)))
+const payments = computed(() => new Map(props.bookings.map(row => [row.id, paymentState(row, now.value)])))
 const days = computed(() => {
-  if (props.viewMode === 'week') {
+  if (props.viewMode !== 'month') {
     return eachDayOfInterval({
       start: startOfWeek(props.focusDate, { weekStartsOn: 0 }),
       end: endOfWeek(props.focusDate, { weekStartsOn: 0 }),
@@ -61,6 +70,26 @@ const priceMap = computed(() => new Map(days.value.flatMap((day) => {
     return [`${date}-${slot.id}`, pricing.venueCalculatedPrice]
   })
 })))
+
+const agendaDays = computed(() => props.viewMode === 'week' ? days.value : [props.focusDate])
+function revealDate(toSlots = false) {
+  const focus = root.value?.querySelector('[data-focused]')
+  if (!focus) return
+  const viewport = root.value.closest('.admin-content')
+  if (viewport && props.mobile && props.viewMode !== 'week' && !toSlots) {
+    viewport.scrollTop = 0
+    return
+  }
+  if (viewport) {
+    const top = focus.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+    const inset = viewport.querySelector('.calendar-toolbar')?.offsetHeight || 0
+    if (props.mobile || top < inset || top + focus.offsetHeight > viewport.clientHeight) {
+      viewport.scrollTop += top - inset - 12
+    }
+  }
+  root.value.scrollLeft = focus.offsetLeft - root.value.offsetLeft - (root.value.clientWidth - focus.offsetWidth) / 2
+}
+defineExpose({ revealDate })
 
 function isHoliday(day) {
   return holidayMap.value.get(format(day, 'yyyy-MM-dd'))?.isHoliday || false
@@ -97,21 +126,21 @@ function statusStyle(item) {
 
 function visibleLabel(item) {
   if (item.entry?.kind === 'closure') return '封鎖'
-  if (item.entry?.kind === 'placeholder') return '假訂單'
+  if (item.entry?.kind === 'placeholder') return '舊保留場次'
   return item.booking?.customer?.name || '已預約'
 }
 
 function bookingAmount(booking) {
   if (booking?.finalTotal == null) return '—'
   const amount = formatTwd(booking.finalTotal)
-  return booking.pricingIncomplete ? `試算 ${amount}` : amount
+  return payments.value.get(booking.id)?.pendingPricing ? `試算 ${amount}` : amount
 }
 
 function accessibleLabel(day, item) {
   const date = format(day, 'M月d日')
   if (!item.entry) return `${date} ${item.slot.label} ${item.slot.time}，${formatTwd(priceFor(day, item.slot))}，新增預約`
   if (item.entry.kind === 'closure') return `${date} ${item.slot.label}，場次封鎖`
-  if (item.entry.kind === 'placeholder') return `${date} ${item.slot.label}，假訂單`
+  if (item.entry.kind === 'placeholder') return `${date} ${item.slot.label}，舊保留場次`
   return `${date} ${item.slot.label}，${statusFor(item).label}，${visibleLabel(item)}，${bookingAmount(item.booking)}`
 }
 
@@ -140,7 +169,46 @@ function openContextMenu(event, day, item) {
 </script>
 
 <template>
-  <div class="calendar-scroll" :aria-label="viewMode === 'week' ? '週預約行事曆' : '月預約行事曆'">
+  <div v-if="mobile" ref="root" class="agenda">
+    <div v-if="viewMode !== 'week'" class="date-strip" :class="viewMode">
+      <span v-for="day in weekdays" :key="day">{{ day }}</span>
+      <button
+        v-for="day in days" :key="day.toISOString()" type="button"
+        :class="{ holiday: isHoliday(day), muted: !isSameMonth(day, focusDate), current: isSameDay(day, today) }"
+        :aria-label="format(day, 'M 月 d 日 EEEE', { locale: zhTW })"
+        :aria-pressed="isSameDay(day, focusDate)" @click="emit('focus-day', day)"
+      >
+        {{ format(day, 'd') }}
+        <span class="dots" aria-hidden="true">
+          <i v-for="item in slotsForDay(day)" :key="item.slot.id" :style="statusStyle(item)" :class="item.entry?.kind"></i>
+        </span>
+      </button>
+    </div>
+    <article v-for="day in agendaDays" :key="day.toISOString()" class="day-cell" :data-focused="isSameDay(day, focusDate) || undefined">
+      <h3>
+        <time :datetime="format(day, 'yyyy-MM-dd')">{{ format(day, 'M 月 d 日 EEEE', { locale: zhTW }) }}</time>
+        <span v-if="isSameDay(day, today)">今天</span>
+        <small>{{ isHoliday(day) ? '假日價' : '平日價' }}</small>
+      </h3>
+      <button
+        v-for="item in slotsForDay(day)" :key="item.slot.id"
+        :class="['calendar-slot', item.entry?.kind || 'available', item.booking?.status]"
+        type="button" :aria-label="accessibleLabel(day,item)" :style="statusStyle(item)" @click="select(day,item)"
+      >
+        <span class="when">{{ item.slot.label }} {{ item.slot.time }}</span>
+        <span class="agenda-state">{{ item.booking ? statusFor(item).label : item.entry ? visibleLabel(item) : '可預約' }}</span>
+        <template v-if="item.booking">
+          <strong>{{ visibleLabel(item) }}</strong><b>{{ bookingAmount(item.booking) }}</b>
+          <span>{{ item.booking.attendeeCount }} 人 · {{ item.booking.customer?.phone }}</span>
+          <span>{{ payments.get(item.booking.id).label }}</span>
+          <span v-if="item.booking.addOns?.length || item.booking.equipment?.length" class="extras">{{ itemNames([...(item.booking.addOns || []), ...(item.booking.equipment || [])]) }}</span>
+        </template>
+        <span v-else-if="item.entry" class="extras">{{ item.entry.reason || '查看詳情' }}</span>
+        <template v-else><strong><Plus :size="16" /> 新增預約</strong><b>{{ formatTwd(priceFor(day,item.slot)) }}</b></template>
+      </button>
+    </article>
+  </div>
+  <div v-else ref="root" class="calendar-scroll" :aria-label="viewMode === 'week' ? '週預約行事曆' : '月預約行事曆'">
     <div :class="['calendar-grid', viewMode]">
       <template v-if="viewMode === 'month'">
         <div v-for="weekday in weekdays" :key="weekday" class="weekday">週{{ weekday }}</div>
@@ -149,6 +217,7 @@ function openContextMenu(event, day, item) {
       <article
         v-for="day in days"
         :key="day.toISOString()"
+        :data-focused="isSameDay(day, focusDate) || undefined"
         :class="['day-cell', { outside: viewMode === 'month' && !isSameMonth(day, focusDate), today: isSameDay(day, today), holiday: isHoliday(day) }]"
       >
         <header class="day-heading">
@@ -160,6 +229,7 @@ function openContextMenu(event, day, item) {
             <el-popover
               v-if="item.entry"
               trigger="hover"
+              :disabled="!canHover"
               placement="top"
               :width="300"
               :show-after="140"
@@ -175,7 +245,7 @@ function openContextMenu(event, day, item) {
                 </dl>
               </div>
               <div v-else-if="item.entry.kind === 'placeholder'" class="popover-detail">
-                <div class="popover-heading"><strong>假訂單</strong><StatusBadge color="#6d28d9">占用場次</StatusBadge></div>
+                <div class="popover-heading"><strong>舊保留場次</strong><StatusBadge color="#6d28d9">占用場次</StatusBadge></div>
                 <dl>
                   <div><dt>日期</dt><dd>{{ format(day, 'yyyy/MM/dd') }}</dd></div>
                   <div><dt>時段</dt><dd>{{ item.slot.label }} {{ item.slot.time }}</dd></div>
@@ -192,6 +262,7 @@ function openContextMenu(event, day, item) {
                   <div v-if="item.booking?.addOns?.length"><dt>附加項目</dt><dd>{{ itemNames(item.booking.addOns) }}</dd></div>
                   <div v-if="item.booking?.equipment?.length"><dt>器材</dt><dd>{{ itemNames(item.booking.equipment) }}</dd></div>
                   <div v-if="item.booking?.notes"><dt>備註</dt><dd>{{ item.booking.notes }}</dd></div>
+                  <div v-if="item.booking"><dt>收款</dt><dd>{{ payments.get(item.booking.id).label }}</dd></div>
                   <div class="popover-total"><dt>總額</dt><dd>{{ bookingAmount(item.booking) }}</dd></div>
                 </dl>
               </div>
@@ -221,7 +292,7 @@ function openContextMenu(event, day, item) {
                         {{ itemNames([...(item.booking.addOns || []), ...(item.booking.equipment || [])]) }}
                       </span>
                       <span class="week-booking-footer">
-                        {{ item.booking?.pricingIncomplete ? '目前試算' : '訂單總額' }}
+                        {{ payments.get(item.booking?.id)?.pendingPricing ? '目前試算' : '訂單總額' }}
                         <strong>{{ item.booking?.finalTotal == null ? '—' : formatTwd(item.booking.finalTotal) }}</strong>
                       </span>
                     </template>
@@ -332,4 +403,30 @@ function openContextMenu(event, day, item) {
 .popover-detail dl > .popover-total dd { color: #1e293b; font-size: .84rem; font-weight: 800; }
 .sr-only { position: absolute; overflow: hidden; width: 1px; height: 1px; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 :global(.booking-calendar-popover.el-popover) { border: 1px solid #dbe3ed; border-radius: 12px; padding: 15px; box-shadow: 0 18px 50px rgb(15 23 42 / .16); }
+.agenda { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.agenda .day-cell { display: grid; gap: 10px; padding: 0; border: 0; background: transparent; }
+.agenda h3 { margin: 0; display: flex; gap: 10px; align-items: center; font-size: 15px; }
+.agenda h3 span { color: var(--accent); font-size: 13px; }
+.agenda h3 small { margin-left: auto; color: #64748b; }
+.date-strip { display: grid; grid-template-columns: repeat(7,1fr); text-align: center; padding: 7px 4px; background: white; border: 1px solid var(--line); border-radius: 12px; color: #64748b; font-size: 12px; }
+.date-strip button { min-height: 44px; padding: 0; border: 0; background: none; color: #334155; font-size: 15px; font-weight: 650; border-radius: 10px; }
+.date-strip .holiday { color: #b13f54; }
+.date-strip.month .muted { color: #94a3b8; }
+.date-strip .current { background: #eff6ff; color: #1d4ed8; }
+.date-strip [aria-pressed=true] { background: #1d4ed8; color: white; }
+.dots { display: flex; gap: 3px; justify-content: center; margin-top: 2px; }
+.dots i { width: 5px; height: 5px; border-radius: 50%; background: #dbe3ee; }
+.dots .booking { background: var(--booking-status-accent); }
+.dots .closure, .dots .placeholder { background: #64748b; }
+[aria-pressed=true] i { background: #ffffff66; }
+[aria-pressed=true] i[class]:not([class=""]) { background: white; }
+.agenda .calendar-slot { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; padding: 13px 15px; border-radius: 13px; font-size: 13px; align-items: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agenda .when { font-weight: 650; }
+.agenda .calendar-slot > :nth-child(even) { justify-self: end; }
+.agenda .calendar-slot strong, .agenda .calendar-slot b { font-size: 16px; line-height: 1.5; }
+.agenda .extras { grid-column: 1 / -1; }
+.agenda .available { border-color: var(--line); color: #4c607c; background: white; }
+.agenda .available strong { display: flex; align-items: center; gap: 4px; color: #1d4ed8; }
+.agenda-state { border: 1px solid currentColor; font-size: 12px; padding: 1px 9px; border-radius: 20px; font-weight: 650; }
+@media(min-width: 700px) { .agenda .day-cell { grid-template-columns: repeat(3,minmax(0,1fr)); } .agenda h3 { grid-column: 1 / -1; } }
 </style>

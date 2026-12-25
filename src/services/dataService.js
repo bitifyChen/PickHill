@@ -195,6 +195,15 @@ function bookingPayload(booking, current, actor, role, timestamp) {
   if (booking.pricingIncomplete && !['unconfirmed', 'void'].includes(status)) {
     throw new Error('請完成待報價項目後再變更訂單狀態。仍可保留為未確認或作廢。')
   }
+  if (current?.payment || current?.paidAt) {
+    const lockedFields = ['finalTotal', 'calculatedSubtotal', 'manualTotal', 'overrideReason',
+      'pricingIncomplete', 'attendeeCount', 'venueCalculatedPrice']
+    if (lockedFields.some(field => current[field] !== booking[field])) {
+      throw new Error('此筆訂單已有收款紀錄，無法變更費用。')
+    }
+    // 保留原始明細，避免編輯舊單時因目錄欄位改變而重寫價格快照。
+    booking = { ...booking, addOns: current.addOns, equipment: current.equipment }
+  }
   const manualTotal = booking.manualTotal ?? null
   const overrideReason = booking.overrideReason || ''
   if (role !== USER_ROLES.ADMIN && (manualTotal !== (current?.manualTotal ?? null) || overrideReason !== (current?.overrideReason || ''))) {
@@ -262,6 +271,8 @@ export async function saveBooking(booking, actor, role = USER_ROLES.STAFF) {
     const oldKey = existing ? occupancyKey(existing.venueId, existing.date, existing.slotId) : null
 
     if (payload.status !== 'void') {
+      if ((!existing || existing.status === 'void' || oldKey !== newKey) &&
+        !data.venues.some(venue => venue.id === booking.venueId && venue.active)) throw new Error('場地已停用，請改選其他場地。')
       const conflict = data.occupancies.find((entry) => entry.id === newKey && !holdsBooking(entry, id))
       if (conflict) throw new Error('這個場次已被預約或封鎖')
     }
@@ -295,6 +306,10 @@ export async function saveBooking(booking, actor, role = USER_ROLES.STAFF) {
     const newOccupancyRef = doc(db, 'occupancies', newKey)
 
     if (payload.status !== 'void') {
+      if (!current || current.status === 'void' || oldKey !== newKey) {
+        const venue = await transaction.get(doc(db, 'venues', booking.venueId))
+        if (!venue.data()?.active) throw new Error('場地已停用，請改選其他場地。')
+      }
       const occupancySnapshot = await transaction.get(newOccupancyRef)
       if (occupancySnapshot.exists() && !holdsBooking(occupancySnapshot.data(), id)) {
         throw new Error('這個場次已被預約或封鎖')
@@ -406,33 +421,6 @@ export async function deleteClosure(id) {
       syncPublicSlot(transaction, entry, true)
     }
   })
-}
-
-export async function createPlaceholder({ venueId, date, slotId, reason = '' }, actor) {
-  const id = occupancyKey(venueId, date, slotId)
-  const payload = {
-    kind: 'placeholder',
-    venueId,
-    date,
-    slotId,
-    reason: reason.trim(),
-    createdAt: firebaseReady ? firestoreNow() : nowIso(),
-    createdBy: actorId(actor),
-  }
-  if (!firebaseReady) {
-    const data = readDemoData()
-    if (data.occupancies.some((entry) => entry.id === id)) throw new Error('這個場次已被預約、封鎖或設為假訂單')
-    data.occupancies.push({ id, ...payload })
-    writeDemoData(data)
-    return { id, ...payload }
-  }
-  const ref = doc(db, 'occupancies', id)
-  await runTransaction(db, async (transaction) => {
-    if ((await transaction.get(ref)).exists()) throw new Error('這個場次已被預約、封鎖或設為假訂單')
-    transaction.set(ref, payload)
-    syncPublicSlot(transaction, payload)
-  })
-  return { id, ...payload }
 }
 
 export async function deletePlaceholder(id) {

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { deleteCatalogItem, deleteBooking, listBookings, listCatalog, listOccupancies, saveBooking, saveCatalogItem } from '@/services/dataService'
 import { publicSlotState } from '@/domain/publicCalendar'
-import { formatBookingCreatedAt, transferMessage } from '@/domain/bookingPayments'
+import { formatBookingCreatedAt, paymentState, transferMessage } from '@/domain/bookingPayments'
+import { buildBookingPdf } from '@/services/bookingPdf'
 import { Timestamp } from 'firebase/firestore'
 import { resetDemoData } from '@/services/demoData'
 import { USER_ROLES } from '@/domain/constants'
@@ -37,14 +38,50 @@ describe('客服匯款說明', () => {
   const bank = { bankName: '測試銀行', branchName: '測試分行', bankCode: '007', accountNumber: '000-001', accountName: '測試戶' }
   const createdAt = '2026-12-25T16:05:00Z'
 
+  const order = { ...baseBooking, createdAt, date: '2027-01-01' }
+  it('台北時間的短期限到分鐘，人工期限以指定日結束為準', () => {
+    expect(paymentState(order, new Date('2026-12-26T16:04:59Z')).kind).toBe('due')
+    expect(paymentState(order, new Date('2026-12-26T16:05:00Z')).kind).toBe('overdue')
+    const custom = { ...order, paymentDeadline: '2026-12-28' }
+    const now = new Date('2026-12-28T15:59:59Z')
+    expect(paymentState(custom, now).kind).toBe('due')
+    expect(transferMessage(custom, bank, now)).toContain('2026/12/28 當日結束前')
+    expect(paymentState(custom, new Date('2026-12-28T16:00:00Z')).kind).toBe('overdue')
+  })
+
+  it.each([
+    ['paid', { payment: { amount: 3750 } }, '款項已確認'],
+    ['free', { finalTotal: 0 }, '無須付款'],
+    ['review', { paidAt: createdAt }, '核對中'],
+    ['quote', { pricingIncomplete: true }, '報價進度'],
+    ['overdue', { paymentDeadline: '2020-01-01' }, '原付款期限已過'],
+  ])('%s 的訊息和 PDF 不提供匯款帳號', (kind, fields, message) => {
+    const booking = { ...order, id: 'test', ...fields }
+    const now = new Date(createdAt)
+    expect(paymentState(booking, now).kind).toBe(kind)
+    expect(transferMessage(booking, null, now)).toContain(message)
+    expect(JSON.stringify(buildBookingPdf(booking, bank))).not.toContain(bank.accountNumber)
+  })
+
+  it('手動指定的付款期限在 PDF 和訊息中相同，作廢後沒有匯款資訊', () => {
+    const booking = { ...order, id: 'test', paymentDeadline: '2099-01-31' }
+    const pdf = JSON.stringify(buildBookingPdf(booking, bank))
+    expect(pdf).toContain(bank.accountNumber)
+    expect(pdf).toContain('2099-01-31')
+    expect(transferMessage(booking, bank)).toContain('2099/01/31')
+    const voided = { ...booking, status: 'void' }
+    expect(() => transferMessage(voided, bank)).toThrow('作廢')
+    expect(JSON.stringify(buildBookingPdf(voided, bank))).not.toContain(bank.accountNumber)
+  })
+
   it('依台北日期計算，間隔六天用 24 小時版', () => {
-    const text = transferMessage({ createdAt, date: '2027-01-01' }, bank)
-    expect(text).toContain('訂單成立後 24 小時內 完成匯款')
+    const text = transferMessage({ ...baseBooking, createdAt, date: '2027-01-01' }, bank, new Date(createdAt))
+    expect(text).toContain('訂單成立後 24 小時內（2026/12/27 00:05） 完成匯款')
     expect(text).toContain('銀行名稱：測試銀行 測試分行\n銀行代碼：007\n匯款帳號：000-001\n帳戶名稱：測試戶')
   })
 
   it.each(['2027-01-02', '2027-01-15'])('活動日 %s 採成立日加七天', date => {
-    const text = transferMessage({ createdAt: Timestamp.fromDate(new Date(createdAt)), date }, bank)
+    const text = transferMessage({ ...baseBooking, createdAt: Timestamp.fromDate(new Date(createdAt)), date }, bank, new Date(createdAt))
     expect(text).toContain('訂單成立後 7 日內（2027/01/02） 完成匯款')
   })
 })
@@ -59,6 +96,18 @@ it('訂單建立時間以台北時區顯示至分鐘，缺少時間時顯示破�
 
 describe('示範模式的場次鎖', () => {
   beforeEach(resetDemoData)
+
+  it('停用場地後允許編輯舊單備註，禁止新訂、改期及重新啟用', async () => {
+    const order = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
+    const [venue] = await listCatalog('venues')
+    await saveCatalogItem('venues', { ...venue, active: false }, actor)
+    await expect(saveBooking({ ...baseBooking, slotId: 'afternoon' }, actor)).rejects.toThrow('場地已停用')
+    await expect(saveBooking({ ...order, slotId: 'afternoon' }, actor)).rejects.toThrow('場地已停用')
+    const edited = await saveBooking({ ...order, notes: '仍保留' }, actor)
+    const voided = await saveBooking({ ...edited, status: 'void' }, actor)
+    await expect(saveBooking({ ...voided, status: 'unconfirmed', statusChangeReason: '重新啟用' }, actor, USER_ROLES.ADMIN))
+      .rejects.toThrow('場地已停用')
+  })
 
   it('刪除附加項目保留舊訂單快照，舊畫面不能將已刪除的項目存回', async () => {
     const item = (await listCatalog('addOns')).find(entry => entry.id === 'afternoon-tea')
@@ -137,6 +186,8 @@ describe('示範模式的場次鎖', () => {
       paymentConfirmation: { date: '2026-11-01', time: '14:25', amount: 3750, lastFive: '01234' },
     }, actor, USER_ROLES.ADMIN)
     expect(paid.payment).toMatchObject({ amount: 3750, time: '14:25', lastFive: '01234', confirmedBy: actor.uid })
+    await expect(saveBooking({ ...paid, finalTotal: 5000, manualTotal: 5000, overrideReason: '測試調整' }, actor, USER_ROLES.ADMIN))
+      .rejects.toThrow('已有收款紀錄')
     const completed = await saveBooking({ ...paid, status: 'completed' }, actor, USER_ROLES.ADMIN)
     expect(completed.payment).toEqual(paid.payment)
     expect(completed.paidAt).toBe(paid.paidAt)

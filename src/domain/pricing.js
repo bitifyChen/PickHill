@@ -45,7 +45,9 @@ export function calculateOrderPricing({
     if (item.pricingMode === 'quote') {
       const quotedAmount = normalizeQuote(item.quotedAmount)
       if (quotedAmount === null) pricingIncomplete = true
-      return { ...item, unitPrice, quotedAmount, subtotal: quotedAmount ?? 0 }
+      const quoteUnit = item.quoteUnit ?? item.billingUnit
+      const quantity = quoteUnit === 'perPerson' ? people : 1
+      return { ...item, unitPrice, quotedAmount, quoteUnit, subtotal: (quotedAmount ?? 0) * quantity }
     }
     const subtotal = item.billingUnit === 'perPerson' ? unitPrice * people : unitPrice
     return { ...item, unitPrice, subtotal }

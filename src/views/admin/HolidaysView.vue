@@ -21,6 +21,9 @@ import {
   PhPlus as Plus,
   PhTrash as Trash,
 } from '@phosphor-icons/vue'
+import BaseModal from '@/components/admin/BaseModal.vue'
+import { adminMobileQuery, useMediaQuery } from '@/composables/useMediaQuery'
+import { formatBookingCreatedAt, todayInTaipei } from '@/domain/bookingPayments'
 import DynamicForm from '@/components/admin/DynamicForm.vue'
 import { useOperationsStore } from '@/stores/operations'
 import { useAuthStore } from '@/stores/auth'
@@ -29,9 +32,11 @@ import { getHolidayDatasetMeta, getHolidayInfo } from '@/domain/holidays'
 const operations = useOperationsStore()
 const auth = useAuthStore()
 const meta = getHolidayDatasetMeta()
-const today = new Date()
-const focusDate = ref(today)
-const selectedDate = ref(format(today, 'yyyy-MM-dd'))
+const today = ref(parseISO(todayInTaipei()))
+const mobile = useMediaQuery(adminMobileQuery)
+const showPanel = ref(false)
+const focusDate = ref(today.value)
+const selectedDate = ref(format(today.value, 'yyyy-MM-dd'))
 const editorOpen = ref(false)
 const editingDate = ref('')
 const loaded = ref(false)
@@ -112,6 +117,7 @@ function resetEditor() {
 }
 
 function selectDay(day) {
+  showPanel.value = true
   if (!isSameMonth(day, focusDate.value)) focusDate.value = day
   selectedDate.value = format(day, 'yyyy-MM-dd')
   resetEditor()
@@ -124,9 +130,8 @@ function moveMonth(amount) {
 }
 
 function goToday() {
-  focusDate.value = today
-  selectedDate.value = format(today, 'yyyy-MM-dd')
-  resetEditor()
+  today.value = parseISO(todayInTaipei())
+  selectDay(today.value)
 }
 
 function startCreate() {
@@ -167,7 +172,7 @@ async function removeOverride() {
       <CalendarCheck :size="25" weight="light" />
       <div class="source-copy">
         <strong>{{ meta.hasOfficialData ? meta.sourceName : '目前使用週末備援資料' }}</strong>
-        <p>{{ meta.hasOfficialData ? `最後同步：${meta.syncedAt || '未提供'}` : '執行 npm run holidays:sync 後會載入官方工作日與假日。' }}</p>
+        <p>{{ meta.hasOfficialData ? `最後同步：${formatBookingCreatedAt(meta.syncedAt) + '（台北時間）'}` : '請聯繫管理員更新官方行事曆。' }}</p>
       </div>
       <StatusBadge v-if="meta.hasOfficialData" type="success">涵蓋 {{ meta.years.join('、') }} 年</StatusBadge>
       <StatusBadge v-else type="warning">同步待處理</StatusBadge>
@@ -223,12 +228,17 @@ async function removeOverride() {
         </div>
       </div>
 
-      <aside class="date-panel">
+      <component
+        :is="mobile ? BaseModal : 'aside'"
+        v-bind="mobile ? { open: showPanel, title: selectedDateTitle } : { class: 'date-panel' }"
+        @close="showPanel = false; resetEditor()"
+      >
+        <p v-if="mobile && operations.error" class="page-error" role="alert">{{ operations.error }}</p>
         <template v-if="editorOpen">
           <div class="panel-heading">
             <div><span class="eyebrow">DATE OVERRIDE</span><h2>{{ editingDate ? '編輯日期設定' : '新增日期設定' }}</h2></div>
           </div>
-          <div class="selected-date"><span>設定日期</span><strong>{{ selectedDateTitle }}</strong></div>
+          <div v-if="!mobile" class="selected-date"><span>設定日期</span><strong>{{ selectedDateTitle }}</strong></div>
           <form class="override-form" @submit.prevent="save">
             <DynamicForm :model-value="form" :fields="overrideFields" :columns="1" @update:model-value="updateForm" />
             <div class="form-actions">
@@ -240,7 +250,7 @@ async function removeOverride() {
 
         <template v-else>
           <div class="panel-heading">
-            <div><span class="eyebrow">SELECTED DATE</span><h2>{{ selectedDateTitle }}</h2></div>
+            <div v-if="!mobile"><span class="eyebrow">SELECTED DATE</span><h2>{{ selectedDateTitle }}</h2></div>
             <StatusBadge :type="selectedPriceLabel === '假日價' ? 'warning' : 'info'">{{ selectedPriceLabel }}</StatusBadge>
           </div>
           <dl class="date-details">
@@ -257,7 +267,7 @@ async function removeOverride() {
           </div>
           <p class="panel-note">覆寫僅影響此日期的新訂單計價，不會更動已建立訂單的價格快照。</p>
         </template>
-      </aside>
+      </component>
     </section>
   </main>
 </template>
@@ -329,11 +339,24 @@ async function removeOverride() {
   .calendar-grid { min-width: 740px; }
   .day-cell { min-height: 100px; padding: 8px; }
 }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
+  .holidays-page { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .calendar-grid { min-width: 0; grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .day-cell { align-items: center; gap: 1px; min-height: 54px; padding: 6px 0; }
+  .day-status { background: #b45362; width: 6px; height: 6px; border-radius: 50%; }
+  .day-cell.overridden .day-status { background: #2563eb; }
+  .day-status > * { display: none; }
+  .period-control strong { min-width: 0; font-size: .88rem; }
+  .period-control { gap: 4px; }
+  .period-control button { min-width: 40px; height: 42px; }
+  .source-card { gap: 6px 10px; padding: 12px; }
+  .panel-actions :deep(button), .form-actions :deep(button) { min-height: 44px; }
+  .calendar-toolbar { gap: 8px; }
+
   .calendar-toolbar { flex-wrap: wrap; }
-  .calendar-legend { order: 2; }
+  .calendar-legend { order: 0; }
   .month-count { margin-left: auto; }
-  .holidays-layout { grid-template-columns: 1fr; }
+  .holidays-layout { grid-template-columns: minmax(0,1fr); }
   .date-panel { position: static; }
 }
 @media (max-width: 480px) {
