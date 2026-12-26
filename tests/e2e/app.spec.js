@@ -129,14 +129,15 @@ async function fillContact(page) {
   await page.getByLabel('電話').fill('0912345678')
 }
 
-test('管理員可建立預約、推進狀態並從列表確認刪除', async ({ page }) => {
+test('管理員建立預約預設未付款，並可從列表確認刪除', async ({ page }) => {
   await page.goto('/admin/login')
   await page.getByRole('button', { name: '以管理員進入' }).click()
   await page.locator('.calendar-slot.available').first().click()
   await expect(page.getByRole('dialog', { name: '新增預約' })).toBeVisible()
+  await expect(page.locator('.booking-drawer .status-select')).toContainText('未付款')
   await fillContact(page)
   await page.getByRole('button', { name: '儲存訂單' }).click()
-  await expect(page.locator('.calendar-slot.booking.unconfirmed').first()).toBeVisible()
+  await expect(page.locator('.calendar-slot.booking.unpaid').filter({ hasText: '視覺測試客戶' })).toBeVisible()
 
   const editor = page.getByRole('dialog', { name: '編輯訂單' })
   await expect(editor.locator('.drawer-buttons button')).toHaveText(['下載 PDF', '複製說明', '刪除', '儲存'])
@@ -145,10 +146,7 @@ test('管理員可建立預約、推進狀態並從列表確認刪除', async ({
   const download = page.waitForEvent('download')
   await editor.getByRole('button', { name: '下載 PDF' }).click()
   expect((await download).suggestedFilename()).toMatch(/^PickHill-訂單-.+\.pdf$/)
-  await editor.locator('.status-select').click()
-  await page.getByRole('option', { name: '未付款' }).click()
-  await editor.getByRole('button', { name: '儲存', exact: true }).click()
-  await expect(page.locator('.calendar-slot.booking.unpaid').filter({ hasText: '視覺測試客戶' })).toBeVisible()
+  await expect(editor.locator('.status-select')).toContainText('未付款')
 
   await page.goto('/admin/orders')
   const mobile = page.viewportSize().width <= 900
@@ -239,12 +237,21 @@ test('待報價時不請款，每人報價乘人數，收款後鎖定價格並�
   await fillContact(drawer)
   await drawer.locator('summary').filter({ hasText: '附加項目' }).click()
   await drawer.locator('.el-checkbox').filter({ hasText: '午餐' }).click()
+  await expect(drawer.locator('.status-select')).toContainText('未確認')
+  await drawer.locator('#quote-lunch').fill('350')
+  await drawer.locator('#quote-lunch').blur()
+  await expect(drawer.locator('.status-select')).toContainText('未付款')
+  await drawer.locator('#quote-lunch').clear()
+  await drawer.locator('#quote-lunch').blur()
+  await expect(drawer.locator('.status-select')).toContainText('未確認')
   await drawer.getByRole('button', { name: '儲存訂單' }).click()
   await expect(drawer.getByText('複製報價進度')).toBeEnabled()
   await expect(drawer.getByText('確認到帳')).toHaveCount(0)
   await drawer.locator('#quote-lunch').fill('350')
   await drawer.locator('#quote-lunch').blur()
   await expect(drawer.locator('.line-total')).toContainText('× 4 人 ＝ $1,400')
+  await drawer.locator('.status-select').click()
+  await page.getByRole('option', { name: '未付款' }).click()
   await drawer.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(drawer.getByText('複製說明')).toBeEnabled()
   await drawer.getByText('確認到帳').click()

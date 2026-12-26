@@ -5,7 +5,7 @@ import { useAdminDialog } from '@/composables/useAdminDialog'
 import { PhCopy as Copy, PhDownloadSimple as Download, PhX as X, PhWarningCircle as WarningCircle } from '@phosphor-icons/vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getBookingPayment } from '@/config/bookingPayment'
-import { BOOKING_STATUSES, SLOTS, canTransitionStatus, getAllowedStatuses, getBookingStatusCssVars, getSlot, USER_ROLES } from '@/domain/constants'
+import { BOOKING_STATUSES, SLOTS, canTransitionStatus, getAllowedStatuses, getBookingStatusCssVars, getSlot, initialBookingStatus, USER_ROLES } from '@/domain/constants'
 import { calculateOrderPricing, calculateVenuePrice, formatTwd, getBookedVenuePrice, getOrderAdjustment } from '@/domain/pricing'
 import { formatBookingCreatedAt, paymentRecordErrors, paymentState, todayInTaipei, transferMessage } from '@/domain/bookingPayments'
 import BookingRemoval from './BookingRemoval.vue'
@@ -28,7 +28,7 @@ const emit = defineEmits(['close', 'save', 'slot-actions', 'removed'])
 
 const emptyCustomer = () => ({ name: '', phone: '', email: '', lineName: '' })
 const form = reactive({
-  venueId: '', date: '', slotId: 'morning', status: 'unconfirmed',
+  venueId: '', date: '', slotId: 'morning', status: initialBookingStatus(),
   customer: emptyCustomer(), attendeeCount: 4, notes: '', selectedAddOnIds: [],
   quoteAmounts: {}, equipmentQty: {}, manualTotal: '', overrideReason: '', statusChangeReason: '',
   paymentDeadline: '', paymentConfirmation: null,
@@ -69,7 +69,7 @@ function resetForm() {
   form.venueId = booking?.venueId || props.initialSlot?.venueId || props.venues.find((item) => item.active)?.id || ''
   form.date = booking?.date || props.initialSlot?.date || ''
   form.slotId = booking?.slotId || props.initialSlot?.slotId || 'morning'
-  form.status = booking?.status || props.initialSlot?.status || 'unconfirmed'
+  form.status = booking?.status || initialBookingStatus()
   form.customer = { ...emptyCustomer(), ...(booking?.customer || {}) }
   form.attendeeCount = booking?.attendeeCount || 4
   form.notes = booking?.notes || ''
@@ -171,6 +171,9 @@ const pricingState = computed(() => {
   }
 })
 const pricing = computed(() => pricingState.value.pricing)
+watch(() => pricing.value.pricingIncomplete, (incomplete) => {
+  if (!props.booking) form.status = initialBookingStatus(incomplete)
+})
 const paid = computed(() => Boolean(props.booking?.payment || props.booking?.paidAt))
 const pricingError = computed(() => {
   if (paid.value && venuePricing.value?.venueCalculatedPrice !== props.booking.venueCalculatedPrice) {
@@ -201,7 +204,7 @@ const paymentError = computed(() => Object.values(paymentErrors.value)[0] || '')
 const isPaymentFieldInvalid = (field) => touched.submitted && Boolean(paymentErrors.value[field])
 
 const statusOptions = computed(() => {
-  if (!props.booking) return [form.status || 'unconfirmed']
+  if (!props.booking) return [form.status]
   return [...new Set([props.booking.status, ...getAllowedStatuses(props.booking.status, props.role)])]
 })
 const statusSelectStyle = computed(() => getBookingStatusCssVars(form.status))
@@ -447,7 +450,7 @@ async function submit() {
               <div class="total-box">
                 <span>明細合計</span><strong>{{ formatTwd(pricing.calculatedSubtotal) }}</strong>
                 <template v-if="adjustment"><span>{{ adjustment < 0 ? '優惠折扣' : '加價調整' }}</span><span class="price-adjustment" :class="{ discount: adjustment < 0 }">{{ adjustment < 0 ? '-' : '+' }}{{ formatTwd(Math.abs(adjustment)) }}</span></template>
-                <small v-if="pricing.pricingIncomplete"><WarningCircle :size="16" /> 尚有待報價項目</small>
+                <small v-if="pricing.pricingIncomplete"><WarningCircle :size="16" /> 尚有待報價項目{{ booking ? '' : '，將先存為未確認' }}</small>
               </div>
               <details v-if="role === USER_ROLES.ADMIN" class="adjust" :open="booking?.manualTotal != null">
                 <summary>調整總額</summary>

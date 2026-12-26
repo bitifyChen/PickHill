@@ -84,8 +84,12 @@ export function occupancyKey(venueId, date, slotId) {
   return `${venueId}--${date}--${slotId}`
 }
 
+export function initialBookingStatus(pricingIncomplete = false) {
+  return pricingIncomplete ? 'unconfirmed' : 'unpaid'
+}
+
 export function getAllowedStatuses(currentStatus, role) {
-  if (!currentStatus) return ['unconfirmed']
+  if (!currentStatus) return [initialBookingStatus()]
   if (role === USER_ROLES.ADMIN) return Object.keys(BOOKING_STATUSES)
   return STAFF_TRANSITIONS[currentStatus] || []
 }

@@ -134,9 +134,18 @@ describe('示範模式的場次鎖', () => {
     await expect(saveCatalogItem('equipment', updated, actor)).rejects.toThrow('已被刪除')
   })
 
-  it('未確認即劃線，只有管理員能刪除已作廢的訂單且不影響新訂單', async () => {
+  it('公開月曆自未付款起劃線，保留與封鎖沿用原標記', () => {
+    for (const status of ['unpaid', 'confirmed', 'completed']) {
+      expect(publicSlotState({ kind: 'booking', status })).toBe('booked')
+    }
+    expect(publicSlotState({ kind: 'booking', status: 'void' })).toBeNull()
+    expect(publicSlotState({ kind: 'placeholder' })).toBe('booked')
+    expect(publicSlotState({ kind: 'closure' })).toBe('contact')
+  })
+
+  it('未確認不公開，只有管理員能刪除已作廢的訂單且不影響新訂單', async () => {
     const first = await saveBooking(baseBooking, actor, USER_ROLES.ADMIN)
-    expect(publicSlotState((await listOccupancies())[0])).toBe('booked')
+    expect(publicSlotState((await listOccupancies())[0])).toBeNull()
     await expect(deleteBooking(first, USER_ROLES.STAFF)).rejects.toThrow('管理員')
     const voided = await saveBooking({ ...first, status: 'void' }, actor, USER_ROLES.STAFF)
     await expect(deleteBooking(voided, USER_ROLES.STAFF)).rejects.toThrow('管理員')

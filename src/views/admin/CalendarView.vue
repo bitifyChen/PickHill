@@ -213,16 +213,8 @@ function chooseContextAction(action) {
   const slot = contextMenu.slot
   closeContextMenu()
   if (!slot) return
-  if (action === 'open') {
+  if (action === 'open' || action === 'booking') {
     selectSlot(slot)
-    return
-  }
-  if (action === 'booking') {
-    saveError.value = ''
-    savedMessage.value = ''
-    selectedBooking.value = null
-    selectedSlot.value = { ...slot, status: 'confirmed' }
-    drawerOpen.value = true
     return
   }
   if (action === 'closure') {
@@ -307,7 +299,7 @@ async function removeClosure() {
         <BookingRemoval v-if="contextBooking" role="menuitem" :booking="contextBooking" @done="closeContextMenu(); load()" />
       </template>
       <template v-else>
-        <button type="button" role="menuitem" @click="chooseContextAction('booking')">成立訂單</button>
+        <button type="button" role="menuitem" @click="chooseContextAction('booking')">新增訂單</button>
         <button v-if="auth.isAdmin" type="button" role="menuitem" @click="chooseContextAction('closure')">封鎖場次</button>
       </template>
     </div>

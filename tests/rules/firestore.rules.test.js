@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
 import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
 
@@ -239,24 +239,57 @@ describe('訂單與 occupancy', () => {
     await assertSucceeds(changeStatus('admin-1'))
   })
 
-  it('建立非作廢訂單時必須在同一批寫入對應 occupancy', async () => {
+  it('未確認仍須鎖定後台場次，轉入或退出未付款須同步公開標記', async () => {
     const db = googleContext('staff-1')
+    const owner = googleContext('admin-1')
+    const guest = testEnv.unauthenticatedContext().firestore()
     const order = booking('unconfirmed')
     await assertFails(setDoc(doc(db, 'bookings/order-2'), order))
 
-    const batch = writeBatch(db)
-    batch.set(doc(db, 'bookings/order-2'), order)
-    batch.set(doc(db, 'publicCalendar', slotId), { state: 'booked' })
-    batch.set(doc(db, 'occupancies/forest-court--2026-11-12--morning'), {
+    const entry = {
       kind: 'booking', bookingId: 'order-2', venueId: 'forest-court', date: '2026-11-12',
       slotId: 'morning', status: 'unconfirmed', createdBy: 'staff-1', createdAt: Timestamp.now(),
-    })
-    await assertSucceeds(batch.commit())
-    const owner = googleContext('admin-1')
+    }
+    const create = (publish) => {
+      const batch = writeBatch(db)
+      batch.set(doc(db, 'bookings/order-2'), order)
+      batch.set(doc(db, 'occupancies', slotId), entry)
+      const marker = doc(db, 'publicCalendar', slotId)
+      if (publish) batch.set(marker, { state: 'booked' })
+      else batch.delete(marker)
+      return batch.commit()
+    }
+    const published = async () => (await getDoc(doc(guest, 'publicCalendar', slotId))).data()
+    await assertFails(create(true))
+    await assertSucceeds(create(false))
+    expect(await published()).toBeUndefined()
+    await assertFails(setDoc(doc(db, 'publicCalendar', slotId), { state: 'contact' }))
     await assertFails(deleteDoc(doc(owner, 'bookings/order-2')))
-    await assertFails(deleteDoc(doc(owner, 'publicCalendar', slotId)))
+    await assertFails(deleteDoc(doc(owner, 'occupancies', slotId)))
     await assertFails(updateDoc(doc(owner, 'bookings/order-2'), { venueCalculatedPrice: 3000, updatedBy: 'admin-1', updatedAt: Timestamp.now() }))
     await assertFails(updateDoc(doc(owner, 'occupancies', slotId), { status: 'confirmed' }))
+
+    const promote = () => {
+      const batch = writeBatch(db)
+      batch.update(doc(db, 'bookings/order-2'), { status: 'unpaid' })
+      batch.update(doc(db, 'occupancies', slotId), { status: 'unpaid' })
+      return batch
+    }
+    await assertFails(promote().commit())
+    await assertSucceeds(promote().set(doc(db, 'publicCalendar', slotId), { state: 'booked' }).commit())
+    expect(await published()).toEqual({ state: 'booked' })
+    await assertFails(deleteDoc(doc(owner, 'publicCalendar', slotId)))
+
+    const revert = () => {
+      const batch = writeBatch(owner)
+      batch.update(doc(owner, 'bookings/order-2'), { status: 'unconfirmed', updatedBy: 'admin-1' })
+      batch.update(doc(owner, 'occupancies', slotId), { status: 'unconfirmed' })
+      return batch
+    }
+    await assertFails(revert().commit())
+    await assertSucceeds(revert().delete(doc(owner, 'publicCalendar', slotId)).commit())
+    expect(await published()).toBeUndefined()
+    expect((await getDoc(doc(owner, 'occupancies', slotId))).data().status).toBe('unconfirmed')
   })
 
   it('只有管理員能一次刪除有效訂單、占用與公開標記', async () => {

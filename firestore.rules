@@ -299,7 +299,8 @@ service cloud.firestore {
     }
 
     function calendarState(entry) {
-      return entry.kind == 'closure' ? 'contact' : 'booked';
+      return entry.kind == 'closure' ? 'contact' :
+        entry.kind == 'booking' && entry.status == 'unconfirmed' ? 'hidden' : 'booked';
     }
 
     function calendarMatches(slotKey, state) {
