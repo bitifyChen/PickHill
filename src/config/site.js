@@ -2,7 +2,7 @@ export const siteConfig = {
   name: '森丘',
   englishName: 'PickHill',
   title: '專屬於你的匹克球場',
-  description: '球場以及其他附加項目，由專屬管家替你安排。',
+  description: '兩面有頂棚的球場，每場三小時。',
   lineUrl: 'https://lin.ee/TIS1BTf',
   lineId: '@902pdbwg',
   lineQrCode: `${import.meta.env.BASE_URL}images/line-902pdbwg.svg`,

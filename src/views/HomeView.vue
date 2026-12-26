@@ -1,6 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { PhMapPin as MapPin } from '@phosphor-icons/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { PhMapPin as MapPin, PhArrowRight, PhArrowUpRight } from '@phosphor-icons/vue'
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
 import { faInstagram, faLine } from '@fortawesome/free-brands-svg-icons'
 import { Fade } from '@animate-ui/vue/primitives/effects/fade'
@@ -8,7 +8,7 @@ import { Slide } from '@animate-ui/vue/primitives/effects/slide'
 import { motion, useScroll, useTransform } from 'motion-v'
 import { useShouldReduceMotion } from '@animate-ui/vue/utils/motion'
 import { siteConfig } from '@/config/site'
-import { mobileLayoutQuery, useMediaQuery } from '@/composables/useMediaQuery'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { formatTwd } from '@/domain/pricing'
 import PublicAvailabilityCalendar from '@/components/PublicAvailabilityCalendar.vue'
 import PublicCourtStory from '@/components/PublicCourtStory.vue'
@@ -16,6 +16,8 @@ import PublicContactModal from '@/components/PublicContactModal.vue'
 import PublicVenueMap from '@/components/PublicVenueMap.vue'
 
 const menuOpen = ref(false)
+const menuButton = ref(null)
+const contactMessage = ref('')
 const contactOpen = ref(false)
 const heroElement = ref(null)
 const navSolid = ref(false)
@@ -37,30 +39,31 @@ const addOns = [
     name: '餐車',
     description: '想讓活動多一點餐飲選擇，可以洽詢餐車安排。請先提供活動日期、預計人數、希望供餐的時段與餐點方向，我們會依現場需求確認餐車是否合適、可提供的內容及相關費用。餐點品項、到場時間與場地配置都會在預約前逐項討論，確認後再安排，讓用餐時間能配合當天的活動流程。若已有大致的流程或集合時間，也可以一併告訴我們，方便評估餐車進場與停放位置。',
     image: 'service-food-truck',
-    alt: '球場旁寬闊的戶外草地空間',
+    alt: '球友在場邊餐車前取餐',
   },
   {
     name: '飲料暢飲',
     description: '球場活動期間可加訂飲料，適合希望大家能隨時補充飲品的團體。預約時請告訴我們參加人數與活動時段，我們會一起確認飲料品項、準備數量與供應方式。若團體有偏好的飲品，也歡迎先提出討論；若尚未決定，也可以先提供預算或需求方向，再一起確認合適的安排。實際供應內容及費用會依需求確認，並在預約成立前與你確認清楚。',
     image: 'service-drinks',
-    alt: '場邊休息空間與皮克球器材',
+    alt: '場邊的冷飲壺與玻璃杯',
   },
 ]
 const activeService = computed(() => addOns[activeServiceIndex.value])
-const isMobile = useMediaQuery(mobileLayoutQuery)
+const isMobile = useMediaQuery('(max-width: 1023px), (max-height: 500px) and (pointer: coarse)')
 const reduceMotion = useShouldReduceMotion()
 const { scrollYProgress: footerProgress } = useScroll({ target: footerRef, offset: ['start end', 'end end'] })
 const footerLayers = [
-  { image: 'footer-far', y: useTransform(footerProgress, p => reduceMotion.value ? 0 : (1 - p) * -90) },
-  { image: 'footer-middle', y: useTransform(footerProgress, p => reduceMotion.value ? 0 : (1 - p) * -45) },
+  { image: 'footer-far', y: useTransform(footerProgress, p => reduceMotion.value ? 0 : (1 - p) * -60) },
+  { image: 'footer-middle', y: useTransform(footerProgress, p => reduceMotion.value ? 0 : (1 - p) * -30) },
   { image: 'footer-front', y: useTransform(footerProgress, p => reduceMotion.value ? 0 : (1 - p) * -12) },
 ]
 const { scrollYProgress: equipmentScrollProgress } = useScroll({ target: equipmentRef, offset: ['start end', 'end start'] })
 const equipmentParallaxY = useTransform(equipmentScrollProgress, (progress) =>
-  reduceMotion.value ? '0%' : `${(progress - 0.5) * 46}%`,
+  reduceMotion.value ? '0%' : `${(progress - 0.5) * 20}%`,
 )
 
-function openContact() {
+function openContact(message) {
+  contactMessage.value = typeof message === 'string' ? message : ''
   menuOpen.value = false
   contactOpen.value = true
 }
@@ -71,25 +74,20 @@ function jumpPastCourtStory(targetId) {
   if (!target || !story) return false
   const storyBottom = story.getBoundingClientRect().bottom + window.scrollY
   const targetTop = target.getBoundingClientRect().top + window.scrollY
-  if (targetTop <= storyBottom) return false
+  if (targetTop < storyBottom - 1) return false
 
-  const rootStyle = document.documentElement.style
-  const previousBehavior = rootStyle.getPropertyValue('scroll-behavior')
-  const previousPriority = rootStyle.getPropertyPriority('scroll-behavior')
-  rootStyle.setProperty('scroll-behavior', 'auto', 'important')
   const scrollMargin = Number.parseFloat(window.getComputedStyle(target).scrollMarginTop) || 0
-  window.scrollTo({ top: targetTop - scrollMargin, behavior: 'auto' })
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (previousBehavior) rootStyle.setProperty('scroll-behavior', previousBehavior, previousPriority)
-    else rootStyle.removeProperty('scroll-behavior')
-  }))
+  window.scrollTo({ top: targetTop - scrollMargin, behavior: 'instant' })
   return true
 }
 
 function handleHashLink(event) {
-  const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null
+  if (!(event.target instanceof Element)) return
+  if (!event.target.closest('.public-nav')) menuOpen.value = false
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const link = event.target.closest('a[href^="#"]')
   if (!link) return
-  const targetId = decodeURIComponent(link.hash.slice(1))
+  const targetId = link.hash.slice(1)
   if (!jumpPastCourtStory(targetId)) return
 
   event.preventDefault()
@@ -98,29 +96,25 @@ function handleHashLink(event) {
 }
 
 function handleHashChange() {
-  jumpPastCourtStory(decodeURIComponent(location.hash.slice(1)))
+  requestAnimationFrame(() => jumpPastCourtStory(location.hash.slice(1)))
 }
 
-function updateActiveServiceFromScroll() {
-  const section = document.getElementById('experience')
-  if (!section) return
-  const sectionTop = section.getBoundingClientRect().top + window.scrollY
-  const travel = section.offsetHeight - window.innerHeight
-  if (travel <= 0) return
-  const progress = Math.min(1, Math.max(0, (window.scrollY - sectionTop) / travel))
-  activeServiceIndex.value = Math.min(addOns.length - 1, Math.floor(progress * addOns.length))
-}
-
-function selectService(index) {
-  activeServiceIndex.value = index
-  if (isMobile.value) return
-  const section = document.getElementById('experience')
-  if (!section) return
-  const top = section.getBoundingClientRect().top + window.scrollY
-  const travel = section.offsetHeight - window.innerHeight
-  if (travel > 0) {
-    window.scrollTo({ top: top + travel * ((index + 0.15) / addOns.length), behavior: 'instant' })
+async function toggleMenu() {
+  menuOpen.value = !menuOpen.value
+  if (menuOpen.value) {
+    await nextTick()
+    document.querySelector('#site-navigation a')?.focus({ preventScroll: true })
   }
+}
+
+function closeMenuOnFocusOut(event) {
+  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) menuOpen.value = false
+}
+
+function dismissMenu() {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  menuButton.value?.focus({ preventScroll: true })
 }
 
 function navigateServices(event, index) {
@@ -131,33 +125,22 @@ function navigateServices(event, index) {
   else if (event.key === 'End') nextIndex = addOns.length - 1
   else return
   event.preventDefault()
-  selectService(nextIndex)
+  activeServiceIndex.value = nextIndex
   document.getElementById(`service-tab-${nextIndex}`)?.focus({ preventScroll: true })
 }
-
-watch(isMobile, (mobile) => {
-  if (mobile) {
-    window.removeEventListener('scroll', updateActiveServiceFromScroll)
-  } else {
-    window.addEventListener('scroll', updateActiveServiceFromScroll, { passive: true })
-    updateActiveServiceFromScroll()
-  }
-})
 
 onMounted(() => {
   navObserver = new IntersectionObserver(([entry]) => {
     navSolid.value = !entry.isIntersecting
-  }, { threshold: 0.08 })
+  }, { rootMargin: '-80px 0px 0px 0px' })
   if (heroElement.value) navObserver.observe(heroElement.value)
-  if (!isMobile.value) window.addEventListener('scroll', updateActiveServiceFromScroll, { passive: true })
   document.addEventListener('click', handleHashLink, true)
   window.addEventListener('hashchange', handleHashChange)
-  if (location.hash) requestAnimationFrame(() => handleHashChange())
+  if (location.hash) handleHashChange()
 })
 
 onBeforeUnmount(() => {
   navObserver?.disconnect()
-  window.removeEventListener('scroll', updateActiveServiceFromScroll)
   document.removeEventListener('click', handleHashLink, true)
   window.removeEventListener('hashchange', handleHashChange)
 })
@@ -165,28 +148,31 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="public-site">
-    <header :class="['public-nav', { 'is-solid': navSolid }]">
-      <a class="brand" href="#top" :aria-label="`${siteConfig.name}首頁`">
+    <header :class="['public-nav', { 'is-solid': navSolid }]" @keydown.esc="dismissMenu" @focusout="closeMenuOnFocusOut">
+      <a class="brand" href="#top" :aria-label="`${siteConfig.name}首頁`" @click="menuOpen = false">
         <strong>{{ siteConfig.englishName }}</strong>
         <span>{{ siteConfig.name }}</span>
       </a>
 
-      <nav :class="['nav-links', { 'is-open': menuOpen }]" aria-label="主要導覽">
+      <nav id="site-navigation" :class="['nav-links', { 'is-open': menuOpen }]" aria-label="主要導覽">
         <a href="#court" @click="menuOpen = false">場地</a>
         <a href="#sessions" @click="menuOpen = false">時段</a>
         <a href="#experience" @click="menuOpen = false">服務</a>
         <a href="#equipment" @click="menuOpen = false">器材</a>
         <a href="#availability" @click="menuOpen = false">預約</a>
+        <a href="#venue-map" @click="menuOpen = false">導覽</a>
       </nav>
 
       <div class="nav-actions">
         <button class="button-primary" type="button" @click="openContact">聯絡我們</button>
         <button
+          ref="menuButton"
+          aria-controls="site-navigation"
           class="menu-button"
           type="button"
           :aria-expanded="menuOpen"
           :aria-label="menuOpen ? '關閉導覽' : '開啟導覽'"
-          @click="menuOpen = !menuOpen"
+          @click="toggleMenu"
         >
           <span></span><span></span><span></span>
         </button>
@@ -208,15 +194,10 @@ onBeforeUnmount(() => {
       </picture>
       <div class="hero-scrim"></div>
       <div class="hero-content shell">
-        <Slide as-child direction="up" :offset="24" :delay="80">
-          <h1>{{ siteConfig.title }}</h1>
-        </Slide>
-        <Slide as-child direction="up" :offset="18" :delay="150">
-          <p>{{ siteConfig.description }}</p>
-        </Slide>
-        <Fade as-child :delay="230">
-          <a class="hero-cta" href="#availability">選擇時段</a>
-        </Fade>
+        <p class="hero-location">臺中后里 ／ 森丘</p>
+        <h1>{{ siteConfig.title }}</h1>
+        <p class="hero-description">{{ siteConfig.description }}</p>
+        <a class="hero-cta" href="#availability">查看場次 <PhArrowRight :size="19" aria-hidden="true" /></a>
       </div>
     </section>
 
@@ -276,8 +257,8 @@ onBeforeUnmount(() => {
     </section>
 
     <section id="experience" class="experience-section">
-      <div class="experience-sticky">
-        <div class="shell experience-heading">
+      <div class="shell">
+        <div class="experience-heading">
           <h2>專屬服務</h2>
           <p>依照活動需要，選擇適合的餐飲與現場服務。</p>
           <div class="service-tabs public-option-tabs" role="tablist" aria-label="專屬服務項目">
@@ -290,14 +271,14 @@ onBeforeUnmount(() => {
               :aria-selected="activeServiceIndex === index"
               aria-controls="service-panel"
               :tabindex="activeServiceIndex === index ? 0 : -1"
-              @click="selectService(index)"
+              @click="activeServiceIndex = index"
               @keydown="navigateServices($event, index)"
             >
               {{ item.name }}
             </button>
           </div>
         </div>
-        <div class="shell experience-stage">
+        <div class="experience-stage">
           <div class="experience-photo-frame">
             <Transition name="service-photo">
               <picture :key="activeService.image" class="experience-photo">
@@ -306,8 +287,8 @@ onBeforeUnmount(() => {
                 <img
                   :src="assetUrl(`${activeService.image}.webp`)"
                   :alt="activeService.alt"
-                  width="1200"
-                  height="1500"
+                  width="1448"
+                  height="1086"
                   loading="lazy"
                 />
               </picture>
@@ -324,7 +305,7 @@ onBeforeUnmount(() => {
 
     <section id="equipment" ref="equipmentRef" class="equipment-section">
       <div class="equipment-photo" aria-hidden="true">
-        <motion.div class="equipment-photo-shift" :style="{ y: isMobile ? 0 : equipmentParallaxY }">
+        <motion.div class="equipment-photo-shift" :style="{ y: isMobile || reduceMotion ? 0 : equipmentParallaxY }">
           <picture>
             <source :srcset="assetUrl('equipment.avif')" type="image/avif" />
             <source :srcset="assetUrl('equipment.webp')" type="image/webp" />
@@ -357,15 +338,16 @@ onBeforeUnmount(() => {
       <PublicAvailabilityCalendar
         :venue-id="siteConfig.publicVenueId"
         :contact-label="siteConfig.lineLabel"
+        :line-url="siteConfig.lineUrl"
         @contact="openContact"
       />
     </section>
 
-    <PublicVenueMap />
+    <PublicVenueMap @contact="openContact" />
 
     <footer id="contact" ref="footerRef" class="public-footer">
       <div class="footer-landscape" aria-hidden="true">
-        <motion.picture v-for="layer in footerLayers" :key="layer.image" class="footer-layer" :style="{ y: reduceMotion ? 0 : layer.y }">
+        <motion.picture v-for="layer in footerLayers" :key="layer.image" class="footer-layer" :style="{ y: reduceMotion || isMobile ? 0 : layer.y }">
           <source :srcset="assetUrl(`${layer.image}.avif`)" type="image/avif" />
           <img :src="assetUrl(`${layer.image}.webp`)" alt="" width="1920" height="640" loading="lazy" />
         </motion.picture>
@@ -388,6 +370,7 @@ onBeforeUnmount(() => {
           <div class="footer-contact">
             <h2>聯絡我們</h2>
             <p><MapPin :size="18" aria-hidden="true" />{{ siteConfig.address }}</p>
+            <a :href="`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(siteConfig.address)}`" target="_blank" rel="noreferrer">開啟地圖 <PhArrowUpRight :size="16" aria-hidden="true" /></a>
           </div>
           <div class="footer-social-group">
             <h2>社群資料</h2>
@@ -404,6 +387,7 @@ onBeforeUnmount(() => {
 
     <PublicContactModal
       :open="contactOpen"
+      :message="contactMessage"
       :line-url="siteConfig.lineUrl"
       :line-id="siteConfig.lineId"
       :line-qr-code="siteConfig.lineQrCode"
@@ -415,6 +399,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .public-site {
   color-scheme: light;
+  --focus: #2c6b4f;
   --text: #13261e;
   --text-soft: #66736c;
   --line: #d8e1dc;
@@ -422,6 +407,8 @@ onBeforeUnmount(() => {
   --accent-strong: #194a36;
   --accent-soft: #e4eee8;
   --frost: #edf2ef;
+  /* 避免進場動畫改變 Safari 的捲動錨點。 */
+  overflow-anchor: none;
   overflow: clip;
   background: #fff;
   color: var(--text);
@@ -435,7 +422,7 @@ onBeforeUnmount(() => {
   inset: 0 0 auto;
   z-index: var(--layer-sticky);
   display: grid;
-  height: 72px;
+  height: var(--nav-height);
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 28px;
@@ -445,28 +432,31 @@ onBeforeUnmount(() => {
 }
 .public-nav.is-solid { background: rgb(255 255 255 / .96); box-shadow: 0 1px 0 rgb(19 38 30 / .12); color: var(--text); backdrop-filter: blur(12px); }
 .brand { display: grid; line-height: 1.05; }
-.brand strong { font-family: var(--font-display); font-size: 1rem; letter-spacing: .06em; }
+.brand strong { font-family: var(--font-display); font-size: 1.18rem; letter-spacing: .06em; }
 .brand span { margin-top: 5px; font-size: .68rem; letter-spacing: .18em; }
-.nav-links { display: flex; gap: 26px; font-size: .82rem; }
-.nav-links a, .nav-links button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; opacity: .82; }
-.nav-links a:hover, .nav-links button:hover { opacity: 1; }
+.nav-links { display: flex; gap: 18px; font-size: .92rem; }
+.nav-links a, .nav-links button { display: flex; min-height: 44px; align-items: center; border: 0; padding: 0 6px; background: transparent; color: inherit; font: inherit; }
+.nav-links a:hover { text-decoration: underline; text-underline-offset: 6px; }
 .nav-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
-.nav-actions .button-primary { min-height: 40px; background: rgb(25 74 54 / .94); }
+.nav-actions .button-primary { min-height: 44px; background: rgb(25 74 54 / .94); }
 .is-disabled { cursor: not-allowed; opacity: .72; }
 .menu-button { display: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgb(13 30 22 / .48); }
 .menu-button span { display: block; width: 18px; height: 1px; margin: 4px auto; background: #f7faf7; }
 .public-nav.is-solid .menu-button { background: var(--accent-soft); }
 .public-nav.is-solid .menu-button span { background: var(--accent-strong); }
 
-.hero { position: relative; min-height: 100dvh; isolation: isolate; color: #f7faf7; }
+.hero { position: relative; min-height: 100svh; background: #244439; isolation: isolate; color: #f7faf7; }
 .hero-media, .hero-media img, .hero-scrim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-media { overflow: hidden; }
 .hero-media img { object-fit: cover; object-position: center; animation: hero-media-in 900ms cubic-bezier(.16,1,.3,1) both; }
-.hero-scrim { background: linear-gradient(0deg, rgb(8 22 15 / .72), transparent 68%), linear-gradient(90deg, rgb(8 22 15 / .28), transparent 56%); }
-.hero-content { position: relative; z-index: 2; display: flex; min-height: 100dvh; flex-direction: column; align-items: flex-start; justify-content: flex-end; padding-bottom: clamp(64px, 8vw, 104px); }
-.hero h1 { max-width: 13ch; margin: 0; font-size: clamp(2.45rem, 5vw, 4.5rem); font-weight: 650; line-height: 1.08; letter-spacing: -.045em; text-wrap: balance; }
-.hero-content > p { max-width: 33rem; margin: 20px 0 28px; font-size: clamp(.94rem, 1.35vw, 1.05rem); line-height: 1.75; }
-.hero-cta { display: inline-flex; min-height: 44px; align-items: center; border: 1px solid rgb(255 255 255 / .72); border-radius: 999px; padding: 9px 20px; font-weight: 700; }
-.hero-cta:not(.is-disabled):hover { background: #fff; color: var(--accent-strong); }
+.hero-scrim { background: linear-gradient(0deg, rgb(6 25 19 / .72), transparent 63%, transparent 80%, rgb(6 25 19 / .56)), linear-gradient(90deg, rgb(8 22 15 / .32), transparent 57%); }
+.hero-content { position: relative; z-index: 2; display: flex; min-height: 100svh; flex-direction: column; align-items: flex-start; justify-content: flex-end; padding-block: calc(var(--nav-height) + 24px) clamp(56px, 9svh, 108px); }
+.hero-location { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; font-size: .85rem; font-weight: 550; letter-spacing: .16em; }
+.hero-location::before { content: ''; width: 40px; height: 1px; background: currentColor; }
+.hero h1 { max-width: 5.1em; margin: 0; font-size: clamp(2.875rem, 4.8vw, 4.5rem); font-weight: 650; line-height: 1.13; letter-spacing: -.035em; }
+.hero-description { margin: 18px 0 28px; font-size: clamp(1rem, 1.35vw, 1.14rem); line-height: 1.65; }
+.hero-cta { display: inline-flex; gap: 22px; min-height: 48px; align-items: center; border-radius: 999px; padding: 10px 23px; font-size: 1rem; font-weight: 700; color: var(--accent-strong); background: #fff; }
+.hero-cta:hover { background: var(--accent-soft); }
 @keyframes hero-media-in { from { opacity: 0; transform: scale(1.025); } to { opacity: 1; transform: scale(1); } }
 
 .sessions-section { padding-block: clamp(56px, 7vw, 96px); background: var(--frost); }
@@ -509,35 +499,39 @@ onBeforeUnmount(() => {
 .venue-description { max-width: 34ch; min-height: 1.8em; margin: 18px 0 0; color: var(--text-soft); line-height: 1.8; }
 .venue-price strong { color: var(--text); }
 
-.experience-section { position: relative; height: 330svh; background: #fff; }
-.experience-sticky { position: sticky; top: 0; display: flex; height: 100svh; flex-direction: column; justify-content: center; overflow: hidden; }
-.experience-heading { margin-bottom: 28px; }
+.experience-section, .equipment-section, .contact-section, #venue-map {
+  --public-section-title-size: clamp(1.75rem, calc(1.4rem + 1.35vw), 2.8rem);
+  --public-section-body-size: 1rem;
+}
+.experience-section { padding-block: clamp(52px, 7vw, 104px); scroll-margin-top: var(--nav-height); }
+.experience-heading { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 24px; margin-bottom: 28px; }
 .experience-heading h2 { margin: 0; font-size: var(--public-section-title-size); line-height: 1.2; letter-spacing: -.045em; }
 .experience-heading p { margin: 14px 0 0; color: var(--text-soft); }
-.service-tabs { max-width: 100%; margin-top: 22px; }
-.service-tabs button:focus-visible, .service-sheet:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
-.experience-stage { position: relative; height: min(52svh, 560px); flex-shrink: 0; }
-.experience-photo-frame { position: relative; width: 72%; height: 100%; overflow: hidden; border-radius: 16px; background: var(--frost); }
+.service-tabs { grid-column: 2; grid-row: 1 / 3; max-width: 100%; }
+.service-tabs button { min-height: 44px; font-size: .94rem; }
+.service-tabs button:focus-visible, .service-sheet:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -3px; }
+.experience-stage { display: grid; grid-template-columns: 53fr 7fr 40fr; align-items: center; }
+.experience-photo-frame { position: relative; grid-area: 1 / 1 / 2 / 3; width: 100%; aspect-ratio: 3 / 2; border-radius: 16px; overflow: hidden; background: var(--frost); }
 .service-photo-enter-active, .service-photo-leave-active { transition: opacity 200ms cubic-bezier(.23, 1, .32, 1); }
 .service-photo-enter-from, .service-photo-leave-to { opacity: 0; }
 .experience-photo { position: absolute; inset: 0; display: block; }
 .experience-photo:not(:last-child) { pointer-events: none; }
 .experience-photo img { width: 100%; height: 100%; object-fit: cover; }
-.service-sheet { position: absolute; top: 50%; right: 0; width: min(470px, 43%); height: min(370px, calc(100svh - 80px)); overflow-y: auto; border-radius: 16px; padding: 36px; background: #fff; box-shadow: 0 30px 80px rgb(19 38 30 / .15); transform: translateY(-50%); }
+.service-sheet { position: relative; grid-area: 1 / 2 / 2 / 4; border-radius: 16px; padding: clamp(24px, 3vw, 46px); background: #fff; box-shadow: 0 20px 64px rgb(19 38 30 / .1); }
 .service-sheet h3 { margin: 0; font-size: clamp(1.4rem, 2.3vw, 1.8rem); line-height: 1.3; letter-spacing: -.035em; }
-.service-sheet > p { margin: 14px 0 0; color: var(--text-soft); line-height: 1.75; }
+.service-sheet > p { margin: 12px 0 0; color: var(--text-soft); line-height: 1.8; font-size: 1rem; }
 
-.equipment-section { position: relative; display: flex; min-height: min(78svh, 760px); align-items: center; overflow: hidden; padding-block: clamp(48px, 7vw, 88px); isolation: isolate; }
+.equipment-section { position: relative; display: flex; min-height: min(76svh, 760px); align-items: flex-end; overflow: hidden; padding-block: clamp(40px, 5vw, 72px); isolation: isolate; scroll-margin-top: var(--nav-height); }
 .equipment-photo { position: absolute; z-index: -2; inset: 0; overflow: hidden; }
-.equipment-photo::after { position: absolute; inset: 0; background: rgb(0 0 0 / .44); content: ''; }
-.equipment-photo-shift { position: absolute; inset: -50% 0; height: 200%; will-change: transform; }
+.equipment-photo::after { position: absolute; inset: 0; background: linear-gradient(0deg, rgb(5 23 15 / .84), transparent 65%); content: ''; }
+.equipment-photo-shift { position: absolute; inset: -14% 0; height: 128%; will-change: transform; }
 .equipment-photo picture, .equipment-photo img { display: block; width: 100%; height: 100%; }
 .equipment-photo img { object-fit: cover; object-position: center 58%; }
-.equipment-content { position: relative; display: flex; flex-direction: column; align-items: center; gap: 32px; text-align: center; }
+.equipment-content { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 32px; }
 .equipment-copy h2 { margin: 0; color: #fff; font-size: var(--public-section-title-size); line-height: 1.3; letter-spacing: -.045em; }
-.equipment-copy p { max-width: 36rem; margin: 18px auto 0; color: rgb(255 255 255 / .9); }
-.equipment-prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 560px); margin: 0; border-radius: 16px; padding: 28px 20px; background: #fff; }
-.equipment-prices div { display: grid; gap: 12px; padding-inline: 16px; }
+.equipment-copy p { max-width: 36rem; margin: 12px 0 0; font-size: 1rem; color: rgb(255 255 255 / .9); }
+.equipment-prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(46%, 455px); margin: 0; border-radius: 16px; padding: 20px; text-align: center; background: #fff; }
+.equipment-prices div { display: grid; gap: 4px; padding-inline: 16px; }
 .equipment-prices div + div { border-left: 1px solid var(--line); }
 .equipment-prices dt { color: var(--text); font-weight: 600; }
 .equipment-prices dd { display: grid; justify-items: center; gap: 6px; margin: 0; color: var(--accent-strong); font-size: 1.75rem; font-weight: 750; }
@@ -547,20 +541,22 @@ onBeforeUnmount(() => {
 
 .public-footer { position: relative; overflow: hidden; padding: 0; background: #fff; color: #f4f7f2; isolation: isolate; }
 .footer-landscape {
-  --footer-layer-bleed: 100px;
+  --footer-layer-bleed: clamp(16px, calc(100vw / 3 + 244px + var(--nav-height) - 100svh), 100px);
   position: relative;
-  /* 插畫比例為 3:1，超寬時增加高度，並預留前景向上位移的空間。 */
-  height: max(clamp(240px, 30vw, 440px), calc(100vw / 3 - var(--footer-layer-bleed) + 20px));
+  /* 維持插畫原比例，較矮的寬螢幕只收起底部與聯絡資訊同色的區域。 */
+  height: calc(100vw / 3 - var(--footer-layer-bleed));
   overflow: hidden;
 }
 .footer-layer { position: absolute; inset: 0 0 calc(-1 * var(--footer-layer-bleed)); display: block; pointer-events: none; }
 .footer-layer img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; }
 .footer-content { position: relative; width: 100%; max-width: none; padding: 40px max(20px, calc((100% - 1240px) / 2)) 48px; background: #073f3b; }
-.footer-content::before { position: absolute; bottom: 100%; left: 0; width: 100%; height: 70px; background: linear-gradient(transparent, #073f3b); content: ''; pointer-events: none; }
+.footer-content::before { position: absolute; bottom: 100%; left: 0; width: 100%; height: min(6vw, 70px); background: linear-gradient(transparent, #073f3b); content: ''; pointer-events: none; }
 .footer-grid { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1.2fr .8fr; gap: 32px; align-items: stretch; }
 .footer-grid > * + * { border-left: 1px solid rgb(244 247 242 / .2); padding-left: 32px; }
 .footer-grid h2 { margin: 0 0 18px; color: rgb(244 247 242 / .72); font-size: .78rem; font-weight: 600; letter-spacing: .1em; }
-.footer-grid nav { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.footer-grid nav { display: flex; flex-direction: column; align-items: flex-start; }
+.footer-grid nav h2 { margin-bottom: 10px; }
+.footer-grid nav a { display: flex; align-items: center; min-height: 44px; }
 .footer-grid a { color: #f4f7f2; font-size: .88rem; text-decoration: none; }
 .footer-grid a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .footer-grid .footer-brand { display: block; }
@@ -568,22 +564,20 @@ onBeforeUnmount(() => {
 .footer-grid p { margin: 6px 0 0; color: rgb(244 247 242 / .82); font-size: .88rem; }
 .footer-contact p { display: flex; align-items: flex-start; gap: 8px; }
 .footer-contact svg { flex: 0 0 auto; }
-.footer-socials { display: flex; gap: 18px; margin-top: 18px; }
-.footer-socials a, .footer-social { display: grid; width: 24px; height: 24px; place-items: center; color: #f4f7f2; }
+.footer-contact a { display: inline-flex; align-items: center; min-height: 44px; gap: 6px; margin-left: 26px; text-decoration: underline; text-underline-offset: 4px; }
+.footer-socials { display: flex; gap: 4px; margin: 8px 0 0 -12px; }
+.footer-socials a, .footer-social { display: grid; width: 44px; height: 44px; place-items: center; color: #f4f7f2; font-size: 1.15rem; }
 .footer-socials a:hover { color: #fff; text-decoration: none; }
 .footer-social.is-disabled { opacity: .48; }
 
 @media (max-width: 980px) {
   .public-nav { grid-template-columns: 1fr auto; padding-inline: 18px; }
   .nav-links { position: absolute; top: 64px; right: 18px; display: none; min-width: 190px; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 16px; padding: 10px; background: rgb(255 255 255 / .98); color: var(--text); box-shadow: 0 24px 60px rgb(19 38 30 / .14); }
-  .nav-links.is-open { display: flex; }
+  .nav-links.is-open { display: flex; max-height: calc(100svh - 80px); overflow-y: auto; animation: nav-in 220ms cubic-bezier(.23, 1, .32, 1); }
+  @keyframes nav-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
   .nav-links a, .nav-links button { width: 100%; padding: 10px 12px; text-align: left; }
   .nav-actions .button-primary { padding-inline: 14px; white-space: nowrap; }
   .menu-button { display: block; }
-  .experience-stage { min-height: 0; }
-  .experience-photo-frame { width: 76%; }
-  .experience-photo img { height: 100%; }
-  .service-sheet { width: 48%; }
   .footer-content { padding-top: 32px; }
   .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
   .footer-grid > * + * { border-left: 0; padding-left: 0; }
@@ -594,9 +588,12 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
-  .hero-content { padding-bottom: 60px; }
-  .hero h1 { max-width: 11ch; font-size: clamp(2.3rem, 10.5vw, 3.6rem); }
-  .hero-content > p { max-width: 29rem; font-size: .9rem; }
+  .hero-content { padding-bottom: max(52px, env(safe-area-inset-bottom)); }
+  .hero-scrim { background: linear-gradient(0deg, rgb(5 22 15 / .82), rgb(5 22 15 / .4) 40%, transparent 62%, transparent 80%, rgb(5 22 15 / .58)); }
+  .hero-media img { object-position: 46% center; }
+  .hero h1 { font-size: clamp(2rem, 10.4vw, 2.875rem); }
+  .hero-description { margin: 14px 0 22px; }
+  .hero-location { margin-bottom: 14px; }
   .sessions-section { padding-block: 56px; }
   .pricing-cards { grid-template-columns: 1fr; gap: 16px; }
   .pricing-card { min-height: 0; padding: 28px; }
@@ -605,26 +602,43 @@ onBeforeUnmount(() => {
   .venue-card .price-line { margin-top: 28px; }
   .contact-section { padding-block: 56px; }
   .footer-content { padding-block: 28px 32px; }
-  .footer-grid { grid-template-columns: 1fr; gap: 26px; }
-  .footer-contact, .footer-social-group { grid-column: auto; }
+  .footer-grid { gap: 24px 16px; }
+  .footer-brand, .footer-contact, .footer-social-group { grid-column: 1 / -1; }
+  .footer-social-group { display: flex; align-items: center; gap: 24px; }
+  .footer-socials, .footer-social-group h2 { margin: 0; }
 }
 
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  /* 瀏覽器工具列收合時，首頁主視覺高度保持穩定。 */
-  .hero, .hero-content { min-height: 100svh; }
-  .experience-section { height: auto; padding-block: 40px 48px; scroll-margin-top: 72px; }
-  .experience-sticky { position: static; display: block; height: auto; overflow: visible; }
-  .experience-heading { margin-bottom: 24px; }
-  .experience-stage { height: auto; }
-  .experience-photo-frame { width: 100%; height: auto; max-height: 440px; aspect-ratio: 4 / 3; }
-  .service-sheet { position: static; width: auto; height: auto; overflow: visible; margin-top: 20px; padding: 0; box-shadow: none; transform: none; }
-  .equipment-section { display: block; min-height: 0; padding-block: 0 48px; scroll-margin-top: 72px; }
-  .equipment-photo { position: relative; z-index: auto; inset: auto; max-height: 440px; aspect-ratio: 4 / 3; }
+@media (max-width: 1023px), (max-height: 500px) and (pointer: coarse) {
+  .footer-landscape { --footer-layer-bleed: 0px; }
+  .experience-section { padding-block: 44px 52px; }
+  .experience-heading { display: block; margin-bottom: 18px; }
+  .service-tabs { margin-top: 18px; }
+  .service-tabs button { padding-inline: clamp(10px, 3vw, 16px); font-size: .9rem; }
+  .experience-stage { display: block; }
+  .experience-photo-frame { max-height: 480px; aspect-ratio: 4 / 3; }
+  .service-sheet { margin-top: 20px; padding: 0; box-shadow: none; }
+  .equipment-section { display: block; min-height: 0; padding-block: 0 40px; }
+  .equipment-photo { position: relative; z-index: auto; inset: auto; width: 100%; max-height: 480px; aspect-ratio: 4 / 3; }
   .equipment-photo::after { content: none; }
   .equipment-photo-shift { inset: 0; height: 100%; will-change: auto; }
-  .equipment-content { align-items: stretch; gap: 20px; margin-top: 24px; text-align: left; }
+  .equipment-content { flex-direction: column; align-items: stretch; gap: 20px; margin-top: 24px; text-align: left; }
   .equipment-copy h2 { color: var(--text); }
   .equipment-copy p { margin: 12px 0 0; color: var(--text-soft); }
   .equipment-prices { width: 100%; padding: 20px 12px; background: var(--frost); text-align: center; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .public-site { --nav-height: 56px; }
+  .hero-content { padding-block: 66px max(24px, env(safe-area-inset-bottom)); }
+  .hero h1 { font-size: clamp(1.9rem, 9svh, 2.25rem); }
+  .hero-location { margin-bottom: 8px; }
+  .hero-description { margin: 8px 0 14px; }
+  .nav-links { top: 54px; }
+  .equipment-photo, .experience-photo-frame { max-height: calc(100svh - 86px); }
+  .experience-section { padding-block: 24px 32px; }
+  .experience-heading { display: grid; }
+  .service-tabs { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-media img, .nav-links.is-open { animation: none; }
 }
 </style>

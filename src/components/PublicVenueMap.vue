@@ -6,6 +6,8 @@ import { PhArrowCounterClockwise, PhCaretLeft, PhCaretRight, PhMagnifyingGlassPl
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { venueMapAreas, venueMapOverview } from '@/config/venueMap'
 
+const emit = defineEmits(['contact'])
+const expanded = ref(false)
 const sectionRef = ref(null)
 const viewportRef = ref(null)
 const canvasHostRef = ref(null)
@@ -17,7 +19,9 @@ const photoDialogRef = ref(null)
 const previewArea = shallowRef(null)
 const selectedId = ref(null)
 const selectedArea = computed(() => venueMapAreas.find(area => area.id === selectedId.value))
-const compactMap = useMediaQuery('(max-width: 900px), (max-height: 500px) and (pointer: coarse)')
+const compactMap = useMediaQuery('(max-width: 1023px), (max-height: 500px) and (pointer: coarse)')
+const paragraphs = computed(() => (selectedArea.value ?? venueMapOverview).paragraphs)
+const showDetails = computed(() => !compactMap.value || expanded.value)
 const sceneIds = [null, ...venueMapAreas.map(area => area.id)]
 const showAreaPhoto = computed(() => selectedArea.value && selectedArea.value.id !== 'private')
 const imageFailed = ref(false)
@@ -32,6 +36,7 @@ const pose = shallowRef({ ...overviewPose })
 const projectedMarkers = shallowRef({})
 const reduceMotion = useShouldReduceMotion()
 const cameraTransition = useTempoTransition(() => ({ ...transition.panelHeight, duration: .9 }))
+const areaTransition = useTempoTransition(() => ({ ...transition.panelHeight, duration: .56 }))
 const fadeTransition = useTempoTransition(() => transition.fade)
 const assetBase = `${import.meta.env.BASE_URL}images/venue-map-flat`
 // 圖片版保留俯視導覽；立體版的標籤由實際鏡頭投影取得。
@@ -104,16 +109,20 @@ const markerLayout = computed(() => {
     const rawY = screen?.y ?? imagePosition.value.y + (projection.b * u + projection.d * v) * pixelsPerUnit.value
     const labelWidth = (area.markerLabel || area.name).length * (compact ? 11 : 13) + (compact ? 32 : 42)
     const minX = labelWidth / 2 + 10, maxX = Math.max(minX, width - minX)
-    const minY = selectedId.value ? 84 : 28, maxY = Math.max(minY, height - 28)
+    const minY = selectedId.value ? 90 : 28, maxY = Math.max(minY, height - 28)
     const x = Math.max(minX, Math.min(maxX, rawX)), y = Math.max(minY, Math.min(maxY, rawY))
-    const candidates = [{ x, y }]
-    for (let cy = minY; cy <= maxY; cy += 46) {
+    // 小螢幕把標籤對齊同一組列，避免零散的間距讓最後一個標籤無處可放。
+    const rows = Math.max(1, Math.floor((maxY - minY) / 48))
+    const candidates = compact ? [] : [{ x, y }]
+    for (let row = 0; row <= rows; row++) {
+      const cy = minY + (maxY - minY) * row / rows
+      candidates.push({ x, y: cy })
       for (let cx = minX; cx <= maxX; cx += 24) candidates.push({ x: cx, y: cy })
       candidates.push({ x: maxX, y: cy })
     }
     candidates.sort((a, b) => (a.x-x)**2 + (a.y-y)**2 - (b.x-x)**2 - (b.y-y)**2)
     const position = candidates.find(candidate => placed.every(other =>
-      Math.abs(candidate.x-other.x) >= (labelWidth+other.width)/2+6 || Math.abs(candidate.y-other.y) >= 46,
+      Math.abs(candidate.x-other.x) >= (labelWidth+other.width)/2+6 || Math.abs(candidate.y-other.y) >= 47,
     )) || { x, y }
     placed.push({ id: area.id, ...position, width: labelWidth })
   }
@@ -121,6 +130,7 @@ const markerLayout = computed(() => {
 })
 
 function markerPosition(area) {
+  if (cameraMoving.value) return
   const marker = markerLayout.value[area.id]
   return {
     width: `${marker.width}px`,
@@ -131,6 +141,7 @@ function markerPosition(area) {
 function render() {
   if (!venueScene || !size.value.mapSize) return
   venueScene.render(pose.value)
+  if (cameraMoving.value) return
   projectedMarkers.value = Object.fromEntries(venueMapAreas.map(area => {
     // 活動區域的標籤移到邊緣，避免遮住球路或人物。
     const activityAnchors = { court: [.47, .38], lawn: [.79, .56], courtside: [.50, .46], ktv: [.49, .68], road: [.50, 1.065], paving: [.81, .83] }
@@ -204,7 +215,7 @@ function moveCamera(area, immediate = false) {
   }
   cameraMoving.value = true
   animation = animate(0, 1, {
-    ...cameraTransition.value,
+    ...(area && from.zoom > 1.1 ? areaTransition.value : cameraTransition.value),
     onUpdate: progress => {
       pose.value = {
         x: from.x + (to.x - from.x) * progress,
@@ -218,6 +229,7 @@ function moveCamera(area, immediate = false) {
     },
     onComplete: () => {
       cameraMoving.value = false
+      render()
     },
   })
 }
@@ -314,6 +326,7 @@ watch(reduceMotion, value => {
 watch(compactMap, updateSize, { flush: 'post' })
 
 watch(selectedId, id => {
+  expanded.value = false
   if (id === 'paving') activityTime = 0
   panelScrollbarRef.value?.setScrollTop(0)
 })
@@ -448,21 +461,36 @@ onBeforeUnmount(() => {
                         </div>
                       </header>
                       <p class="map-detail-intro">{{ selectedArea.subtitle }}</p>
-                      <p v-for="paragraph in selectedArea.paragraphs" :key="paragraph" class="map-detail-paragraph">{{ paragraph }}</p>
-                      <div v-if="selectedArea.suitableActivities" class="map-detail-suitable">
-                        <h4>適合活動</h4>
-                        <ul>
-                          <li v-for="activity in selectedArea.suitableActivities" :key="activity">{{ activity }}</li>
-                        </ul>
-                      </div>
+                      <a v-if="selectedArea.id === 'court'" href="#availability" class="button-primary map-cta">查看場次</a>
+                      <button
+                        v-else-if="selectedArea.number" type="button" class="button-primary map-cta"
+                        @click="emit('contact', `您好，想詢問森丘「${selectedArea.name}」的場地安排與費用。`)"
+                      >
+                        詢問這個空間
+                      </button>
                     </template>
                     <template v-else>
                       <h3>{{ venueMapOverview.title }}</h3>
                       <p class="map-overview-english">{{ venueMapOverview.englishLine }}</p>
                       <p class="map-detail-intro">{{ venueMapOverview.subtitle }}</p>
-                      <p v-for="paragraph in venueMapOverview.paragraphs" :key="paragraph" class="map-detail-paragraph">{{ paragraph }}</p>
-                      <p class="map-overview-closing">{{ venueMapOverview.closingLine }}</p>
                     </template>
+                    <p class="map-detail-paragraph">{{ paragraphs[0] }}</p>
+                    <button
+                      v-if="compactMap && paragraphs.length > 1" type="button" class="map-detail-toggle"
+                      :aria-expanded="expanded" aria-controls="map-more" @click="expanded = !expanded"
+                    >
+                      {{ expanded ? '收起介紹 −' : '閱讀完整介紹 ＋' }}
+                    </button>
+                    <div v-show="showDetails" id="map-more">
+                      <p v-for="paragraph in paragraphs.slice(1)" :key="paragraph" class="map-detail-paragraph">{{ paragraph }}</p>
+                      <p v-if="!selectedArea" class="map-overview-closing">{{ venueMapOverview.closingLine }}</p>
+                    </div>
+                    <div v-if="selectedArea?.suitableActivities" class="map-detail-suitable">
+                      <h4>適合活動</h4>
+                      <ul>
+                        <li v-for="activity in selectedArea.suitableActivities" :key="activity">{{ activity }}</li>
+                      </ul>
+                    </div>
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -513,6 +541,7 @@ onBeforeUnmount(() => {
 .map-markers { position: absolute; inset: 0; opacity: 1; pointer-events: none; transition: opacity 200ms cubic-bezier(.23, 1, .32, 1); }
 .map-markers.is-moving { opacity: 0; transition: none; }
 .map-markers.is-moving .map-marker { pointer-events: none; }
+.map-markers.is-moving .map-marker { pointer-events: none; }
 .map-marker-anchor { position: absolute; top: 0; left: 0; transition: none; }
 .map-marker { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; min-height: 40px; padding: 7px 12px; border: 1px solid rgb(25 74 54 / .15); border-radius: 999px; background: rgb(255 255 255 / .96); color: var(--accent-strong); box-shadow: 0 3px 12px rgb(19 38 30 / .1); font-size: .76rem; font-weight: 600; white-space: nowrap; pointer-events: auto; transition: background-color 180ms ease, border-color 180ms ease; }
 .map-marker.is-muted { background: rgb(244 247 242 / .78); color: #53665a; border-color: rgb(74 99 80 / .12); box-shadow: none; font-weight: 500; }
@@ -552,6 +581,8 @@ onBeforeUnmount(() => {
 .map-detail-paragraph:last-child { margin-bottom: 0; }
 .map-overview-english { margin: -4px 0 18px; color: var(--text-soft); font-family: 'Cormorant Garamond', Georgia, serif; font-size: .78rem; letter-spacing: .02em; line-height: 1.6; }
 .map-overview-closing { margin: 22px 0 0; color: var(--accent-strong); font-size: .9rem; font-weight: 600; line-height: 1.7; }
+.map-cta { width: 100%; margin-bottom: 20px; }
+.map-detail-toggle { display: block; min-height: 44px; margin: -10px 0 8px; padding: 0; border: none; background: none; color: var(--accent-strong); font-size: .9rem; font-weight: 600; }
 .map-detail-suitable { margin-top: 20px; }
 .map-detail-suitable h4 { margin: 0 0 9px; color: var(--accent-strong); font-size: .78rem; font-weight: 600; }
 .map-detail-suitable ul { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; padding: 0; list-style: none; }
@@ -563,32 +594,38 @@ button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 
 @media (hover: hover) and (pointer: fine) {
   .map-marker:not(.is-selected):hover, .map-reset:hover { background: var(--accent-soft); }
 }
-@media (max-width: 1100px) and (min-width: 901px) {
+@media (max-width: 1100px) and (min-width: 1024px) {
   .map-detail { right: 20px; }
   .map-detail-content { padding-inline: 24px; }
   .map-marker { gap: 3px; padding-inline: 9px; font-size: .7rem; }
 }
-@media (max-width: 900px), (max-height: 500px) and (pointer: coarse) {
+@media (max-width: 1023px), (max-height: 500px) and (pointer: coarse) {
   .map-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
   .map-area-nav { display: none; }
-  .map-mobile-nav { position: sticky; top: 72px; z-index: 3; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; padding-block: 8px; background: #fff; }
+  .map-mobile-nav { position: sticky; top: var(--nav-height); z-index: 3; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; padding-block: 8px; background: #fff; }
   .map-mobile-nav button, .map-mobile-nav select { min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--accent-strong); }
   .map-mobile-nav button { display: grid; place-items: center; padding: 0; }
   .map-mobile-nav select { padding-inline: 12px; background: var(--accent-soft); font-size: 1rem; font-weight: 600; }
-  .map-viewport { height: clamp(280px, min(90vw, 70svh), 560px); scroll-margin-top: 132px; }
+  .map-viewport { height: clamp(280px, min(80vw, 66svh), 520px); scroll-margin-top: calc(var(--nav-height) + 60px); }
   .map-detail { position: relative; top: auto; right: auto; width: auto; max-height: none; margin: 0 20px 20px; transform: none; }
   .map-detail-scroll :deep(.el-scrollbar__wrap) { overflow: visible; }
   .map-detail h3 { font-size: 1.35rem; }
-  .map-detail-paragraph { font-size: .9rem; }
+  .map-detail-paragraph { font-size: .96rem; line-height: 1.75; }
+  .map-photo-trigger { max-height: 320px; }
+  .map-marker, .map-reset { min-height: 44px; }
+  .map-detail-english { letter-spacing: .085em; }
   .map-image-error { inset: 35% 10% auto; text-align: center; }
 }
 @media (max-width: 480px) {
-  .map-marker { gap: 3px; min-height: 40px; padding-inline: 7px; font-size: .65rem; }
+  .map-marker { gap: 3px; padding-inline: 7px; font-size: .65rem; }
   .map-marker svg { width: 12px; }
   .map-detail { margin: 0 12px 12px; }
-  .map-detail-content { padding: 24px 20px; }
+  .map-detail-content { padding: 16px; }
   .map-detail h3 { margin-top: 10px; }
   .map-detail-identity h3 { margin-top: 0; }
   .map-caption { text-align: left; line-height: 1.6; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .map-viewport { height: max(260px, calc(100svh - var(--nav-height) - 60px)); }
 }
 </style>
