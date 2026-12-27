@@ -11,6 +11,7 @@ import { useOperationsStore } from '@/stores/operations'
 import { useAuthStore } from '@/stores/auth'
 import { listOccupancies } from '@/services/dataService'
 import { adminMobileQuery, useMediaQuery } from '@/composables/useMediaQuery'
+import { useBookingEditor } from '@/composables/useBookingEditor'
 import { SLOTS, getSlot } from '@/domain/constants'
 import { todayInTaipei } from '@/domain/bookingPayments'
 
@@ -28,12 +29,8 @@ const loadingSlots = ref(false)
 const slotsError = ref('')
 watch(mobile, small => { viewMode.value = small ? 'day' : 'month' })
 const venueId = ref('')
-const drawerOpen = ref(false)
-const selectedBooking = ref(null)
 const selectedSlot = ref(null)
-const saving = ref(false)
-const saveError = ref('')
-const savedMessage = ref('')
+const { drawerOpen, selectedBooking, saving, saveError, savedMessage, statusNotice, edit, saveBooking, showStatusChange, undoStatus } = useBookingEditor(load)
 const loadedCalendar = ref('')
 const closureOpen = ref(false)
 const closureForm = reactive({ venueId: '', date: '', slotId: 'morning', reason: '' })
@@ -157,16 +154,15 @@ async function focusDay(day) {
 }
 
 function selectSlot(payload) {
-  saveError.value = ''
-  savedMessage.value = ''
+  if (saving.value) return
   if (payload.occupancy?.kind === 'booking') {
-    selectedBooking.value = operations.bookings.find((booking) => booking.id === payload.occupancy.bookingId) || null
-    if (!selectedBooking.value) {
+    const booking = operations.bookings.find((booking) => booking.id === payload.occupancy.bookingId)
+    if (!booking) {
       operations.error = '找不到該場次的訂單，請更新月曆後再試。'
       return
     }
     selectedSlot.value = null
-    drawerOpen.value = true
+    edit(booking)
     return
   }
   if (payload.occupancy?.kind === 'closure') {
@@ -179,9 +175,8 @@ function selectSlot(payload) {
     selectedPlaceholder.value = payload.occupancy
     return
   }
-  selectedBooking.value = null
   selectedSlot.value = { ...payload, venueId: venueId.value }
-  drawerOpen.value = true
+  edit(null)
 }
 
 function closeContextMenu(event) {
@@ -202,13 +197,6 @@ function openContextMenu(payload) {
   contextMenu.open = true
 }
 
-function openSlotActions(event) {
-  if (!selectedSlot.value) return
-  const bounds = event.currentTarget.getBoundingClientRect()
-  drawerOpen.value = false
-  openContextMenu({ ...selectedSlot.value, clientX: bounds.left, clientY: bounds.bottom })
-}
-
 function chooseContextAction(action) {
   const slot = contextMenu.slot
   closeContextMenu()
@@ -224,21 +212,11 @@ function chooseContextAction(action) {
   }
 }
 
-async function saveBooking(payload) {
-  if (saving.value) return
-  saving.value = true
-  saveError.value = ''
-  savedMessage.value = ''
-  try {
-    selectedBooking.value = await operations.persistBooking(payload, auth.user, auth.profile.role)
-    selectedSlot.value = null
-    savedMessage.value = '訂單已儲存。'
-  } catch (error) {
-    saveError.value = error.code === 'permission-denied' ? '無法儲存此訂單，請確認權限後再試。' : error.message || '無法儲存訂單，請稍後再試。'
-  } finally {
-    saving.value = false
-  }
-  await load()
+function afterRemoval(saved, previousStatus) {
+  closeContextMenu()
+  statusNotice.value = null
+  if (saved) showStatusChange(saved, previousStatus)
+  load()
 }
 
 async function saveClosure() {
@@ -289,14 +267,14 @@ async function removeClosure() {
     <p v-if="operations.error" class="page-error" role="alert">{{ operations.error }}</p>
     <div v-if="operations.loading && !calendarReady" class="calendar-skeleton skeleton"></div>
     <div v-else-if="!activeVenues.length && !operations.error" class="no-venues">目前沒有可預約場地。<RouterLink to="/admin/orders">查看既有訂單</RouterLink></div>
-    <BookingCalendar v-else-if="calendarReady" ref="calendar" :mobile="mobile" :focus-date="focusDate" :view-mode="viewMode" :bookings="operations.bookings" :occupancies="operations.occupancies" :overrides="operations.calendarOverrides" :standard-price="Number(selectedVenue?.standardPrice || 0)" @focus-day="focusDay" @select="selectSlot" @context="openContextMenu" />
+    <BookingCalendar v-else-if="calendarReady" ref="calendar" :mobile="mobile" :can-block="auth.isAdmin" :focus-date="focusDate" :view-mode="viewMode" :bookings="operations.bookings" :occupancies="operations.occupancies" :overrides="operations.calendarOverrides" :standard-price="Number(selectedVenue?.standardPrice || 0)" @focus-day="focusDay" @select="selectSlot" @context="openContextMenu" />
 
     <div v-if="contextMenu.open" class="slot-context-menu" role="menu" aria-label="場次快速操作" :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }" @pointerdown.stop>
       <template v-if="contextMenu.slot?.occupancy">
         <button type="button" role="menuitem" @click="chooseContextAction('open')">
           {{ contextMenu.slot.occupancy.kind === 'booking' ? '查看／編輯訂單' : contextMenu.slot.occupancy.kind === 'placeholder' ? '查看保留場次' : '查看封鎖場次' }}
         </button>
-        <BookingRemoval v-if="contextBooking" role="menuitem" :booking="contextBooking" @done="closeContextMenu(); load()" />
+        <BookingRemoval v-if="contextBooking" role="menuitem" :booking="contextBooking" @done="afterRemoval" />
       </template>
       <template v-else>
         <button type="button" role="menuitem" @click="chooseContextAction('booking')">新增訂單</button>
@@ -329,11 +307,12 @@ async function removeClosure() {
       :saving="saving"
       :save-error="saveError"
       :saved-message="savedMessage"
-      :allow-slot-actions="auth.isAdmin && Boolean(selectedSlot?.fromCalendar)"
+      :status-notice="statusNotice"
+      @dismiss-status="statusNotice = null"
+      @undo-status="undoStatus"
       @close="drawerOpen = false"
       @save="saveBooking"
       @removed="load"
-      @slot-actions="openSlotActions"
     />
 
     <BaseModal :open="closureOpen" :title="selectedClosure ? '封鎖場次' : '新增封鎖'" @close="closureOpen = false">

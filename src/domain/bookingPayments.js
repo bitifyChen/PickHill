@@ -42,7 +42,7 @@ export function paymentState(booking, now = new Date()) {
     [...(booking.addOns || []), ...(booking.equipment || [])].some(quotePending)
   let kind = 'due'
   if (booking.status === 'void') kind = 'void'
-  else if (booking.payment) kind = booking.payment.amount === booking.finalTotal ? 'paid' : 'review'
+  else if (booking.payment) kind = Number.isSafeInteger(booking.payment.amount) && booking.payment.amount > 0 ? 'paid' : 'review'
   else if (booking.paidAt) kind = 'review'
   else if (pendingPricing) kind = 'quote'
   else if (booking.finalTotal === 0) kind = 'free'
@@ -56,7 +56,7 @@ export function transferMessage(booking, bank, now = new Date()) {
   const { due, kind } = paymentState(booking, now)
   if (kind === 'void') throw new Error('作廢訂單無法複製付款說明。')
   const reference = '森丘｜' + booking.date + ' ' + getSlot(booking.slotId).label
-  if (kind === 'paid') return reference + ' 款項已確認\n\n已收到您的全額匯款 ' + formatTwd(booking.payment.amount) + '，謝謝您！'
+  if (kind === 'paid') return reference + ' 款項已確認\n\n已收到您的匯款 ' + formatTwd(booking.payment.amount) + '，謝謝您！'
   if (kind === 'quote') return reference + ' 報價進度\n\n尚有項目待確認，我們會在報價完成後提供完整明細。'
   if (kind === 'free') return reference + ' 預約說明\n\n本次訂單無須付款，謝謝您！'
   if (kind === 'overdue') return reference + ' 預約確認\n\n原付款期限已過，請先與我們確認場次。若已匯款，請提供匯款日期、時間及帳號末五碼，方便我們核對。'
@@ -90,13 +90,16 @@ export function isBookingDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-export function paymentRecordErrors({ amount, date, time, lastFive }, finalTotal) {
+export function paymentRecordErrors({ amount, date, time, lastFive }) {
   const errors = {}
   const received = Number(amount)
-  if (!Number.isSafeInteger(received) || received <= 0) errors.amount = '請填寫大於零的實收金額。'
-  else if (received !== finalTotal) errors.amount = '實收金額須等於訂單總額，才能確認全額到帳。'
-  if (!isBookingDate(date) || date > todayInTaipei()) errors.date = '請填寫有效的匯款日期。'
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) errors.time = '請填寫有效的匯款時間。'
+  if (!/^\d+$/.test(String(amount)) || !Number.isSafeInteger(received) || received <= 0) {
+    errors.amount = '實收金額請填寫大於零的整數。'
+  }
+  if (date != null && date !== '' && (!isBookingDate(date) || date > todayInTaipei())) {
+    errors.date = '請填寫有效的匯款日期。'
+  }
+  if (time != null && time !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) errors.time = '請填寫有效的匯款時間。'
   if (!/^\d{5}$/.test(lastFive)) errors.lastFive = '請填寫匯款帳號末五碼。'
   return errors
 }

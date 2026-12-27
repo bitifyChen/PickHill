@@ -66,13 +66,18 @@ export function getBookingStatusCssVars(status) {
   }
 }
 
-const STAFF_TRANSITIONS = Object.freeze({
-  unconfirmed: ['unpaid', 'void'],
-  unpaid: ['confirmed', 'void'],
-  confirmed: ['completed', 'void'],
-  completed: [],
-  void: [],
-})
+// 作廢可發生在不同階段，獨立於正常的訂單進度。
+export const BOOKING_FLOW = Object.freeze(['unconfirmed', 'unpaid', 'confirmed', 'completed'])
+
+export function nextBookingStatus(status) {
+  const index = BOOKING_FLOW.indexOf(status)
+  return index < 0 ? undefined : BOOKING_FLOW[index + 1]
+}
+
+export function isBookingRollback(from, to) {
+  const target = BOOKING_FLOW.indexOf(to)
+  return target >= 0 && (from === 'void' || target < BOOKING_FLOW.indexOf(from))
+}
 
 export const PRICING_RULE_VERSION = '2026.1'
 
@@ -90,8 +95,9 @@ export function initialBookingStatus(pricingIncomplete = false) {
 
 export function getAllowedStatuses(currentStatus, role) {
   if (!currentStatus) return [initialBookingStatus()]
-  if (role === USER_ROLES.ADMIN) return Object.keys(BOOKING_STATUSES)
-  return STAFF_TRANSITIONS[currentStatus] || []
+  if (role === USER_ROLES.ADMIN) return [...BOOKING_FLOW, 'void']
+  const next = nextBookingStatus(currentStatus)
+  return next ? [next, 'void'] : []
 }
 
 export function canTransitionStatus(currentStatus, nextStatus, role) {

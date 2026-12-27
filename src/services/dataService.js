@@ -172,8 +172,7 @@ export async function listOccupancies(filters = {}) {
 
 function bookingPayload(booking, current, actor, role, timestamp) {
   const originalStatus = current?.status || booking.status
-  const autoConfirm = originalStatus === 'unpaid' && booking.status === 'unpaid' &&
-    booking.paymentConfirmation && Number(booking.paymentConfirmation.amount) === booking.finalTotal
+  const autoConfirm = originalStatus === 'unpaid' && booking.status === 'unpaid' && Boolean(booking.paymentConfirmation)
   const status = autoConfirm ? 'confirmed' : booking.status
   const changedStatus = originalStatus !== status
   if (booking.id && !current) throw new Error('找不到此訂單，請重新整理再試。')
@@ -183,14 +182,6 @@ function bookingPayload(booking, current, actor, role, timestamp) {
   }
   if (changedStatus && !canTransitionStatus(originalStatus, status, role)) {
     throw new Error('目前角色不能執行這個狀態變更')
-  }
-  if (
-    changedStatus &&
-    role === USER_ROLES.ADMIN &&
-    !canTransitionStatus(originalStatus, status, USER_ROLES.STAFF) &&
-    !booking.statusChangeReason?.trim()
-  ) {
-    throw new Error('管理員例外修正狀態時必須填寫原因')
   }
   if (booking.pricingIncomplete && !['unconfirmed', 'void'].includes(status)) {
     throw new Error('請完成待報價項目後再變更訂單狀態。仍可保留為未確認或作廢。')
@@ -217,9 +208,9 @@ function bookingPayload(booking, current, actor, role, timestamp) {
     if (!current || payment || status === 'void' || booking.pricingIncomplete) throw new Error('目前無法確認此筆款項。')
     const { amount, date, time } = booking.paymentConfirmation
     const lastFive = String(booking.paymentConfirmation.lastFive || '').trim()
-    const [error] = Object.values(paymentRecordErrors({ amount, date, time, lastFive }, booking.finalTotal))
+    const [error] = Object.values(paymentRecordErrors({ amount, date, time, lastFive }))
     if (error) throw new Error(error)
-    payment = { amount: Number(amount), date, time, lastFive, confirmedBy: actorId(actor), confirmedAt: timestamp }
+    payment = { amount: Number(amount), date: date ?? '', time: time ?? '', lastFive, confirmedBy: actorId(actor), confirmedAt: timestamp }
   }
 
   const statusHistory = [...(current?.statusHistory || [])]
@@ -227,7 +218,7 @@ function bookingPayload(booking, current, actor, role, timestamp) {
     statusHistory.push({
       from: originalStatus,
       to: status,
-      reason: autoConfirm ? '已確認全額到帳' : booking.statusChangeReason || '',
+      reason: autoConfirm ? '已確認到帳' : booking.statusChangeReason || '',
       by: actorId(actor),
       at: timestamp,
     })

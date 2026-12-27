@@ -7,17 +7,14 @@ import StatusBadge from '@/components/admin/StatusBadge.vue'
 import { useOperationsStore } from '@/stores/operations'
 import { useAuthStore } from '@/stores/auth'
 import { BOOKING_STATUSES, getSlot } from '@/domain/constants'
+import { useBookingEditor } from '@/composables/useBookingEditor'
 import { formatTwd } from '@/domain/pricing'
 import { formatBookingCreatedAt, paymentState } from '@/domain/bookingPayments'
 
 const operations = useOperationsStore()
 const auth = useAuthStore()
 const filters = ref({ query: '', status: '', venueId: '', startDate: '', endDate: '', payment: '' })
-const drawerOpen = ref(false)
-const selectedBooking = ref(null)
-const saving = ref(false)
-const saveError = ref('')
-const savedMessage = ref('')
+const { drawerOpen, selectedBooking, saving, saveError, savedMessage, statusNotice, edit, saveBooking, undoStatus } = useBookingEditor()
 
 const now = ref(new Date())
 const timer = setInterval(() => { now.value = new Date() }, 30000)
@@ -76,29 +73,6 @@ const columns = [
 onMounted(async () => {
   await Promise.all([operations.loadCatalogs(), operations.loadAllBookings(), operations.loadOverrides()])
 })
-
-function edit(booking) {
-  saveError.value = ''
-  savedMessage.value = ''
-  selectedBooking.value = booking
-  drawerOpen.value = true
-}
-
-async function save(payload) {
-  if (saving.value) return
-  saving.value = true
-  saveError.value = ''
-  savedMessage.value = ''
-  try {
-    selectedBooking.value = await operations.persistBooking(payload, auth.user, auth.profile.role)
-    savedMessage.value = '訂單已儲存。'
-  } catch (error) {
-    saveError.value = error.code === 'permission-denied' ? '無法儲存此訂單，請確認權限後再試。' : error.message || '無法儲存訂單，請稍後再試。'
-    await operations.loadAllBookings().catch(() => {})
-  } finally {
-    saving.value = false
-  }
-}
 </script>
 
 <template>
@@ -131,7 +105,7 @@ async function save(payload) {
       <template #actions="{ row }">
         <div class="order-actions">
           <el-button type="primary" link @click="edit(row)">編輯</el-button>
-          <BookingRemoval :booking="row" placement="list" />
+          <BookingRemoval :booking="row" placement="list" @done="statusNotice = null" />
         </div>
       </template>
       <template #status="{ row }"><StatusBadge :status="row.status" /></template>
@@ -154,8 +128,11 @@ async function save(payload) {
       :saving="saving"
       :save-error="saveError"
       :saved-message="savedMessage"
+      :status-notice="statusNotice"
+      @dismiss-status="statusNotice = null"
+      @undo-status="undoStatus"
       @close="drawerOpen = false"
-      @save="save"
+      @save="saveBooking"
     />
   </main>
 </template>
@@ -167,6 +144,7 @@ async function save(payload) {
 .page-error { color: var(--danger); }
 .payment-deadline { display: inline-flex; align-items: center; gap: 5px; vertical-align: top; }
 .payment-deadline .payment-overdue { height: 14px; padding-inline: 4px; font-size: 10px; line-height: 1; }
+.summary > span { pointer-events: none; }
 .collection { font-size: 13px; color: #475569; }
 .collection.overdue { color: #b91c1c; }
 .collection.paid { color: #047857; }

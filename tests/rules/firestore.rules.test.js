@@ -344,11 +344,13 @@ describe('訂單與 occupancy', () => {
     const confirmPayment = (details) => updateDoc(currentRef, {
       ...edited, payment: details, paidAt: details.confirmedAt,
     })
-    await assertFails(confirmPayment({ ...payment, amount: 100 }))
-    await assertFails(confirmPayment({ ...payment, amount: 3500 }))
+    for (const amount of [0, -1, 1.5, '100']) await assertFails(confirmPayment({ ...payment, amount }))
+    await assertFails(confirmPayment({ ...payment, date: '2026-13-22' }))
+    await assertFails(confirmPayment({ ...payment, confirmedBy: 'admin-1' }))
     await assertFails(confirmPayment({ ...payment, time: '24:00' }))
     await assertFails(confirmPayment({ ...payment, lastFive: '' }))
     await assertSucceeds(confirmPayment(payment))
+    await assertFails(confirmPayment({ ...payment, amount: 3500 }))
     await assertFails(updateDoc(currentRef, { ...edited, attendeeCount: 55 }))
     await assertFails(updateDoc(currentRef, { ...edited, equipment: [{ name: '球拍', quantity: 1 }] }))
     await assertFails(updateDoc(doc(googleContext('admin-1'), 'bookings/current'), {
@@ -360,6 +362,37 @@ describe('訂單與 occupancy', () => {
     batch.set(doc(db, 'publicCalendar', slotId), { state: 'booked' })
     await assertSucceeds(batch.commit())
     await assertFails(updateDoc(currentRef, { ...edited, payment: null, paidAt: null }))
+  })
+
+  it.each([
+    { amount: 1, date: '', time: '' },
+    { amount: 4000, date: '2026-11-12', time: '' },
+    { amount: 3200, date: '', time: '13:12' },
+    { amount: 3100, date: '2026-11-01', time: '14:25' },
+    { amount: 3750 },
+  ])('實收 $amount 元可獨立選填匯款日期和時間，收款後不得改寫', async (details) => {
+    const now = Timestamp.now()
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'bookings/receipt'), {
+        ...booking('unpaid'), manualTotal: 3000, finalTotal: 3000, overrideReason: '活動優惠', paymentDeadline: '2026-11-05',
+      })
+      await setDoc(doc(db, 'occupancies', slotId), {
+        kind: 'booking', bookingId: 'receipt', venueId: 'forest-court', date: '2026-11-12',
+        slotId: 'morning', status: 'unpaid', createdBy: 'staff-1', createdAt: now,
+      })
+      await setDoc(doc(db, 'publicCalendar', slotId), { state: 'booked' })
+    })
+    const db = googleContext('staff-1')
+    const ref = doc(db, 'bookings/receipt')
+    const payment = { ...details, lastFive: '01234', confirmedBy: 'staff-1', confirmedAt: now }
+    const batch = writeBatch(db)
+    batch.update(ref, { payment, paidAt: now, status: 'confirmed', updatedAt: now, updatedBy: 'staff-1' })
+    batch.update(doc(db, 'occupancies', slotId), { status: 'confirmed' })
+    batch.set(doc(db, 'publicCalendar', slotId), { state: 'booked' })
+    await assertSucceeds(batch.commit())
+    await assertFails(updateDoc(ref, { 'payment.amount': details.amount + 1 }))
+    await assertFails(updateDoc(ref, { paidAt: null, payment: null }))
   })
 
   it('舊付款紀錄未包含匯款時間時仍可編輯訂單備註', async () => {

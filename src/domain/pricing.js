@@ -25,6 +25,34 @@ export function getBookedVenuePrice(booking, { venueId, date, slotId }) {
   return { venueStandardPrice, venueCalculatedPrice, discountRate, isHoliday, holidayName, calendarSource, pricingRuleVersion }
 }
 
+// 只保留訂單計價所需的附加項目與器材明細。
+export function getSelectedItems({ addOns, equipment }, { selectedAddOnIds, equipmentQty, quoteAmounts = {} }) {
+  return {
+    selectedAddOns: addOns
+      .filter(item => selectedAddOnIds.includes(item.id))
+      .map(item => ({
+        id: item.id,
+        name: item.name,
+        pricingMode: item.pricingMode,
+        billingUnit: item.billingUnit,
+        unitPrice: Number(item.unitPrice || 0),
+        ...(item.pricingMode === 'quote' ? { quoteUnit: item.quoteUnit || item.billingUnit } : {}),
+        quotedAmount: item.pricingMode === 'quote' ? quoteAmounts[item.id] ?? null : null,
+      })),
+    equipment: equipment
+      .filter(item => Number(equipmentQty[item.id]) > 0)
+      .map(item => ({
+        id: item.id,
+        name: item.name,
+        pricingMode: item.pricingMode,
+        unitPrice: Number(item.unitPrice || 0),
+        chargeLabel: item.chargeLabel,
+        quantity: Number(equipmentQty[item.id]),
+        ...(item.pricingMode === 'quote' ? { quotedAmount: item.quotedAmount ?? null } : {}),
+      })),
+  }
+}
+
 function normalizeQuote(value) {
   return value === '' || value == null ? null : Number(value)
 }

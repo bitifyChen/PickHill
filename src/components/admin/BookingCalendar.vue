@@ -13,7 +13,7 @@ import {
   startOfWeek,
 } from 'date-fns'
 import { zhTW } from 'date-fns/locale'
-import { PhLockSimple as LockSimple, PhPlus as Plus } from '@phosphor-icons/vue'
+import { PhDotsThree, PhLockSimple as LockSimple, PhPlus as Plus } from '@phosphor-icons/vue'
 import { SLOTS, getBookingStatus, getBookingStatusCssVars } from '@/domain/constants'
 import { getHolidayInfo } from '@/domain/holidays'
 import { calculateVenuePrice, formatTwd } from '@/domain/pricing'
@@ -25,6 +25,7 @@ const canHover = useMediaQuery('(hover: hover) and (pointer: fine)')
 const root = ref(null)
 const props = defineProps({
   mobile: Boolean,
+  canBlock: Boolean,
   focusDate: { type: Date, required: true },
   viewMode: { type: String, default: 'month' },
   bookings: { type: Array, default: () => [] },
@@ -153,7 +154,6 @@ function select(day, item) {
     date: format(day, 'yyyy-MM-dd'),
     slotId: item.slot.id,
     occupancy: item.entry,
-    fromCalendar: true,
   })
 }
 
@@ -190,22 +190,29 @@ function openContextMenu(event, day, item) {
         <span v-if="isSameDay(day, today)">今天</span>
         <small>{{ isHoliday(day) ? '假日價' : '平日價' }}</small>
       </h3>
-      <button
-        v-for="item in slotsForDay(day)" :key="item.slot.id"
-        :class="['calendar-slot', item.entry?.kind || 'available', item.booking?.status]"
-        type="button" :aria-label="accessibleLabel(day,item)" :style="statusStyle(item)" @click="select(day,item)"
-      >
-        <span class="when">{{ item.slot.label }} {{ item.slot.time }}</span>
-        <span class="agenda-state">{{ item.booking ? statusFor(item).label : item.entry ? visibleLabel(item) : '可預約' }}</span>
-        <template v-if="item.booking">
-          <strong>{{ visibleLabel(item) }}</strong><b>{{ bookingAmount(item.booking) }}</b>
-          <span>{{ item.booking.attendeeCount }} 人 · {{ item.booking.customer?.phone }}</span>
-          <span>{{ payments.get(item.booking.id).label }}</span>
-          <span v-if="item.booking.addOns?.length || item.booking.equipment?.length" class="extras">{{ itemNames([...(item.booking.addOns || []), ...(item.booking.equipment || [])]) }}</span>
-        </template>
-        <span v-else-if="item.entry" class="extras">{{ item.entry.reason || '查看詳情' }}</span>
-        <template v-else><strong><Plus :size="16" /> 新增預約</strong><b>{{ formatTwd(priceFor(day,item.slot)) }}</b></template>
-      </button>
+      <div v-for="item in slotsForDay(day)" :key="item.slot.id" class="agenda-row">
+        <button
+          :class="['calendar-slot', item.entry?.kind || 'available', item.booking?.status]"
+          type="button" :aria-label="accessibleLabel(day,item)" :style="statusStyle(item)" @click="select(day,item)"
+        >
+          <span class="when">{{ item.slot.label }} {{ item.slot.time }}</span>
+          <span class="agenda-state">{{ item.booking ? statusFor(item).label : item.entry ? visibleLabel(item) : '可預約' }}</span>
+          <template v-if="item.booking">
+            <strong>{{ visibleLabel(item) }}</strong><b>{{ bookingAmount(item.booking) }}</b>
+            <span>{{ item.booking.attendeeCount }} 人 · {{ item.booking.customer?.phone }}</span>
+            <span>{{ payments.get(item.booking.id).label }}</span>
+            <span v-if="item.booking.addOns?.length || item.booking.equipment?.length" class="extras">{{ itemNames([...(item.booking.addOns || []), ...(item.booking.equipment || [])]) }}</span>
+          </template>
+          <span v-else-if="item.entry" class="extras">{{ item.entry.reason || '查看詳情' }}</span>
+          <template v-else><strong><Plus :size="16" /> 新增預約</strong><b>{{ formatTwd(priceFor(day,item.slot)) }}</b></template>
+        </button>
+        <button
+          v-if="canBlock && !item.entry" class="slot-more" type="button" aria-haspopup="menu"
+          :aria-label="format(day, 'M月d日') + item.slot.label + '更多操作'" @click="openContextMenu($event, day, item)"
+        >
+          <PhDotsThree :size="22" weight="bold" aria-hidden="true" />
+        </button>
+      </div>
     </article>
   </div>
   <div v-else ref="root" class="calendar-scroll" :aria-label="viewMode === 'week' ? '週預約行事曆' : '月預約行事曆'">
@@ -405,6 +412,13 @@ function openContextMenu(event, day, item) {
 :global(.booking-calendar-popover.el-popover) { border: 1px solid #dbe3ed; border-radius: 12px; padding: 15px; box-shadow: 0 18px 50px rgb(15 23 42 / .16); }
 .agenda { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
 .agenda .day-cell { display: grid; gap: 10px; padding: 0; border: 0; background: transparent; }
+.agenda-row { position: relative; min-width: 0; }
+.agenda-row:has(.slot-more) .agenda-state { margin-right: 32px; }
+.slot-more { position: absolute; top: 3px; right: 2px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #475569; }
+.slot-more:is(:hover, :focus-visible) { background: #eff6ff; color: #1d4ed8; }
+@media (max-width: 355px), (min-width: 700px) {
+  .agenda-row:has(.slot-more) .agenda-state { visibility: hidden; margin-right: 0; }
+}
 .agenda h3 { margin: 0; display: flex; gap: 10px; align-items: center; font-size: 15px; }
 .agenda h3 span { color: var(--accent); font-size: 13px; }
 .agenda h3 small { margin-left: auto; color: #64748b; }

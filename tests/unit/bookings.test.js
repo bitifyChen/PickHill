@@ -182,8 +182,30 @@ describe('示範模式的場次鎖', () => {
     const replacement = await saveBooking({ ...baseBooking, customer: { ...baseBooking.customer, name: '李小華' } }, actor, USER_ROLES.ADMIN)
     const updated = await saveBooking({ ...voided, notes: '補記取消原因' }, actor, USER_ROLES.ADMIN)
     expect(await listOccupancies()).toEqual([expect.objectContaining({ bookingId: replacement.id })])
-    await expect(saveBooking({ ...updated, originalStatus: 'void', status: 'unconfirmed', statusChangeReason: '客戶恢復行程' }, actor, USER_ROLES.ADMIN))
+    await expect(saveBooking({ ...updated, originalStatus: 'void', status: 'unconfirmed' }, actor, USER_ROLES.ADMIN))
       .rejects.toThrow('這個場次已被預約或封鎖')
+  })
+
+  it('管理員不填理由也能還原，保留到帳與狀態紀錄，工作人員仍不可回退', async () => {
+    const unpaid = await saveBooking({ ...baseBooking, status: 'unpaid' }, actor, USER_ROLES.ADMIN)
+    const paid = await saveBooking({
+      ...unpaid, paymentConfirmation: { amount: 3000, lastFive: '01234' },
+    }, actor, USER_ROLES.ADMIN)
+    const completed = await saveBooking({ ...paid, status: 'completed' }, actor, USER_ROLES.ADMIN)
+    await expect(saveBooking({ ...completed, status: 'unpaid' }, actor, USER_ROLES.STAFF))
+      .rejects.toThrow('目前角色不能執行這個狀態變更')
+    const rolledBack = await saveBooking({ ...completed, status: 'unpaid' }, actor, USER_ROLES.ADMIN)
+    expect(rolledBack).toMatchObject({ completedAt: null, payment: paid.payment, paidAt: paid.paidAt })
+    expect(rolledBack.statusHistory.at(-1)).toMatchObject({ from: 'completed', to: 'unpaid', by: actor.uid, at: expect.anything() })
+    expect(rolledBack.statusHistory.slice(0, -1)).toEqual(completed.statusHistory)
+    const skipped = await saveBooking({ ...rolledBack, status: 'completed' }, actor, USER_ROLES.ADMIN)
+    const voided = await saveBooking({ ...skipped, status: 'void' }, actor, USER_ROLES.ADMIN)
+    expect(await listOccupancies()).toEqual([])
+    const restored = await saveBooking({ ...voided, status: 'unconfirmed' }, actor, USER_ROLES.ADMIN)
+    expect(restored).toMatchObject({ voidedAt: null, payment: paid.payment })
+    const slots = await listOccupancies()
+    expect(slots).toMatchObject([{ bookingId: unpaid.id, status: 'unconfirmed' }])
+    expect(publicSlotState(slots[0])).toBeNull()
   })
 
   it('成立訂單與確認到帳分開，完成後保留實收紀錄', async () => {
@@ -202,18 +224,51 @@ describe('示範模式的場次鎖', () => {
     expect(completed.paidAt).toBe(paid.paidAt)
   })
 
-  it('未付款訂單須核對全額、匯款日期時間及末五碼後才會成立', async () => {
+  it('實收金額須為正整數，末五碼必填，選填的匯款日期與時間仍須有效', async () => {
     const booking = await saveBooking({ ...baseBooking, status: 'unpaid' }, actor, USER_ROLES.ADMIN)
     const payment = { amount: 3750, date: '2026-11-01', time: '14:25', lastFive: '01234' }
     const confirm = (fields) => saveBooking({
       ...booking, paymentConfirmation: { ...payment, ...fields },
     }, actor, USER_ROLES.ADMIN)
 
-    await expect(confirm({ amount: 100 })).rejects.toThrow('實收金額須等於訂單總額')
-    await expect(confirm({ amount: 4000 })).rejects.toThrow('實收金額須等於訂單總額')
-    await expect(confirm({ time: '' })).rejects.toThrow('請填寫有效的匯款時間')
+    for (const amount of ['', 0, -1, 0.5, '1e3', '非數字']) {
+      await expect(confirm({ amount })).rejects.toThrow('實收金額請填寫大於零的整數')
+    }
+    await expect(confirm({ date: '2025-02-29' })).rejects.toThrow('請填寫有效的匯款日期')
+    await expect(confirm({ time: '24:00' })).rejects.toThrow('請填寫有效的匯款時間')
     await expect(confirm({ lastFive: '1234' })).rejects.toThrow('請填寫匯款帳號末五碼')
     await expect(confirm({})).resolves.toMatchObject({ status: 'confirmed', payment })
+  })
+
+  it.each([
+    ['1', '', ''],
+    ['4000', '2025-11-01', ''],
+    ['3500', '', '14:25'],
+    ['5000', null, undefined],
+  ])('實收 %s 元可確認到帳，保留訂單原價與匯款欄位', async (amount, date, time) => {
+    const booking = await saveBooking({ ...baseBooking, status: 'unpaid' }, actor, USER_ROLES.STAFF)
+    const paid = await saveBooking({
+      ...booking, paymentConfirmation: { amount, date, time, lastFive: '01234' },
+    }, actor, USER_ROLES.STAFF)
+    expect(paid).toMatchObject({
+      status: 'confirmed', finalTotal: 3750, calculatedSubtotal: 3750,
+      payment: { amount: Number(amount), date: date ?? '', time: time ?? '', lastFive: '01234' },
+    })
+    expect(paid.paidAt).toBe(paid.payment.confirmedAt)
+    expect(paid.statusHistory.at(-1).reason).toBe('已確認到帳')
+    expect(paymentState(paid)).toMatchObject({ kind: 'paid', canPay: false })
+    expect(await listOccupancies()).toMatchObject([{ bookingId: paid.id, status: 'confirmed' }])
+    const received = '$' + Number(amount).toLocaleString('zh-TW')
+    const text = transferMessage(paid)
+    expect(text).toContain(received)
+    expect(text).not.toContain('全額')
+    const pdf = JSON.stringify(buildBookingPdf(paid))
+    expect(pdf).toContain('已確認到帳')
+    expect(pdf).toContain('$3,750')
+    expect(pdf).toContain(received)
+    expect(pdf).not.toContain('全額')
+    await expect(saveBooking({ ...paid, paymentConfirmation: { amount: 10, lastFive: '01234' } }, actor, USER_ROLES.ADMIN))
+      .rejects.toThrow('目前無法確認此筆款項')
   })
 
   it('待報價的訂單可以保留未確認或作廢並釋放場次', async () => {
